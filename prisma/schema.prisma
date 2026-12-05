@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TransactionType {
+  STOCK_ADDITION
+  SALE
+}
+
+enum TransactionSource {
+  MANUAL
+  VOICE
+}
+
+enum VoiceLanguage {
+  URDU
+  ROMAN_URDU
+  ENGLISH
+  AUTO
+}
+
+enum VoiceCommandStatus {
+  TRANSCRIBED
+  PARSED
+  CLARIFICATION_NEEDED
+  CONFIRMED
+  CANCELLED
+  FAILED
+}
+
+model User {
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  products      Product[]
+  voiceCommands VoiceCommand[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Product {
+  id                String                 @id @default(cuid())
+  name              String
+  aliases           String[]               @default([])
+  category          String
+  quantity          Float                  @default(0)
+  unit              String
+  purchaseCost      Float                  @default(0)
+  sellingPrice      Float                  @default(0)
+  lowStockThreshold Float                  @default(5)
+  userId            String
+  user              User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions      InventoryTransaction[]
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId, category])
+  @@index([userId, quantity])
+}
+
+model InventoryTransaction {
+  id                String            @id @default(cuid())
+  productId         String
+  product           Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type              TransactionType
+  quantity          Float
+  unit              String
+  totalCost         Float?
+  totalSellingPrice Float?
+  source            TransactionSource @default(MANUAL)
+  voiceCommandId    String?
+  voiceCommand      VoiceCommand?     @relation(fields: [voiceCommandId], references: [id], onDelete: SetNull)
+  createdAt         DateTime          @default(now())
+
+  @@index([productId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([voiceCommandId])
+}
+
+model VoiceCommand {
+  id                 String                 @id @default(cuid())
+  originalTranscript String
+  language           VoiceLanguage          @default(AUTO)
+  parsedAction       Json?
+  status             VoiceCommandStatus     @default(TRANSCRIBED)
+  asrProvider        String                 @default("mock")
+  isMock             Boolean                @default(true)
+  userId             String
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions       InventoryTransaction[]
+  createdAt          DateTime               @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status])
+}

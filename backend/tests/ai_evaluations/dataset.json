@@ -1,0 +1,102 @@
+[
+  {
+    "id": "ur_add_stock_sugar",
+    "transcript": "چینی میں پانچ کلو شامل کر دو۔",
+    "expected_intent": "add_stock",
+    "expected_product_contains": "چینی",
+    "expected_quantity": "5",
+    "expected_unit": "kg",
+    "expected_language": "ur",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "roman_ur_add_stock_sugar",
+    "transcript": "Cheeni mein 5 kilo add kar do.",
+    "expected_intent": "add_stock",
+    "expected_product_contains": "Cheeni",
+    "expected_quantity": "5",
+    "expected_unit": "kg",
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "en_add_stock_sugar",
+    "transcript": "Add 10 packets of sugar",
+    "expected_intent": "add_stock",
+    "expected_product_contains": "sugar",
+    "expected_quantity": "10",
+    "expected_unit": "packet",
+    "expected_language": "en",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "mixed_remove_stock_sugar",
+    "transcript": "Sugar ke 3 packets nikaal do.",
+    "expected_intent": "remove_stock",
+    "expected_product_contains": "Sugar",
+    "expected_quantity": "3",
+    "expected_unit": "packet",
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "mixed_set_stock_oil",
+    "transcript": "Oil ka stock 20 litre set kar do.",
+    "expected_intent": "set_stock",
+    "expected_product_contains": "Oil",
+    "expected_quantity": "20",
+    "expected_unit": "litre",
+    "expected_language": "en",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "roman_ur_check_stock_daal",
+    "transcript": "Daal ka stock kitna hai?",
+    "expected_intent": "check_stock",
+    "expected_product_contains": "Daal",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "en_check_stock_rice",
+    "transcript": "How much rice is left?",
+    "expected_intent": "check_stock",
+    "expected_product_contains": "rice",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "en_check_low_stock",
+    "transcript": "Show low stock items",
+    "expected_intent": "check_low_stock",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false
+  },
+  {
+    "id": "en_missing_quantity_clarify",
+    "transcript": "Add sugar to stock",
+    "expected_intent": "add_stock",
+    "expected_product_contains": "sugar",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": true
+  },
+  {
+    "id": "conflicting_actions_clarify",
+    "transcript": "Add and remove 5 kg sugar",
+    "expected_intent": "unknown",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": true
+  }
+]

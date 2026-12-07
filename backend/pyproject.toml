@@ -1,0 +1,43 @@
+[project]
+name = "hissab-voice-backend"
+version = "0.1.0"
+description = "Hissab Voice - Voice-enabled inventory management backend"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+markers = [
+    "unit: Fast unit tests without external database dependencies",
+    "integration: Integration tests exercising FastAPI routes and PostgreSQL",
+    "ai_eval: AI command interpretation evaluation suite",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests", "migrations"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "W",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "ASYNC",
+]
+ignore = [
+    "B008",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*.py" = ["E501", "W291"]

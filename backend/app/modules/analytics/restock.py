@@ -11,7 +11,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_business_context, get_current_user
+from app.api.dependencies import (
+    get_current_business_context,
+    get_current_user,
+    get_response_language,
+)
 from app.core.exceptions import ConflictError, NotFoundError
 from app.database.connection import get_db_session
 from app.modules.analytics.models import RestockDismissal
@@ -158,6 +162,7 @@ async def list_restock_suggestions(
 async def review_restock_suggestion(
     suggestion_id: uuid.UUID,
     payload: RestockReviewRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(get_current_business_context),
     session: AsyncSession = Depends(get_db_session),
@@ -232,5 +237,6 @@ async def review_restock_suggestion(
         product_id=product.id,
         quantity=quantity,
         unit_cost=payload.unit_cost,
+        response_language=response_language,
     )
     return RestockReviewResponse(action=payload.action, product_id=product.id, command=command)

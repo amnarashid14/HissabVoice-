@@ -67,3 +67,11 @@ def require_business_roles(
         return context
 
     return _check_roles
+
+
+def get_response_language(
+    x_response_language: str = Header(default="ur", alias="X-Response-Language"),
+) -> str:
+    """Read the vendor's selected interface language for command clarifications."""
+    value = x_response_language.strip().lower()
+    return value if value in {"ur", "en", "ro"} else "ur"

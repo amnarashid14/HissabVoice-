@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import (
     get_current_business_context,
     get_current_user,
+    get_response_language,
     require_business_roles,
 )
 from app.database.connection import get_db_session
@@ -33,6 +34,7 @@ router = APIRouter(prefix="/products", tags=["products"])
 @router.post("/preview", response_model=CommandResponse, status_code=status.HTTP_202_ACCEPTED)
 async def preview_product(
     payload: ProductCreateRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(
         require_business_roles(BusinessRole.OWNER, BusinessRole.MANAGER)
@@ -43,6 +45,7 @@ async def preview_product(
         context=context,
         user_id=current_user.id,
         payload=payload,
+        response_language=response_language,
     )
 
 
@@ -54,6 +57,7 @@ async def preview_product(
 )
 async def create_product(
     payload: ProductCreateRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(
         require_business_roles(BusinessRole.OWNER, BusinessRole.MANAGER)
@@ -64,6 +68,7 @@ async def create_product(
         context=context,
         user_id=current_user.id,
         payload=payload,
+        response_language=response_language,
     )
 
 
@@ -122,6 +127,7 @@ async def get_product(
 async def update_product(
     product_id: uuid.UUID,
     payload: ProductUpdateRequest,
+    response_language: str = Depends(get_response_language),
     context: BusinessContext = Depends(
         require_business_roles(BusinessRole.OWNER, BusinessRole.MANAGER)
     ),
@@ -132,6 +138,7 @@ async def update_product(
         user_id=context.membership.user_id,
         product_id=product_id,
         payload=payload,
+        response_language=response_language,
     )
 
 
@@ -139,6 +146,7 @@ async def update_product(
 async def preview_product_update(
     product_id: uuid.UUID,
     payload: ProductUpdateRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(
         require_business_roles(BusinessRole.OWNER, BusinessRole.MANAGER)
@@ -150,6 +158,7 @@ async def preview_product_update(
         user_id=current_user.id,
         product_id=product_id,
         payload=payload,
+        response_language=response_language,
     )
 
 

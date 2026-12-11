@@ -70,6 +70,7 @@ class CommandResponse(BaseModel):
     user_id: uuid.UUID
     transcript: str | None
     language: str | None
+    response_language: str
     intent: str | None
     parsed_payload: dict[str, Any] | None
     status: CommandStatus

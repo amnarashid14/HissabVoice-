@@ -63,7 +63,7 @@ Product variants, unit conversion, offline stock operations, barcode workflows, 
 
 1. The system shall maintain a dedicated sales ledger. A stock-out movement alone shall not be treated as proof of a sale.
 2. A product's selling price shall be entered when the product is first listed. Sales shall use the currently saved price until an authorized vendor changes it. Each sale shall snapshot the applied unit price and total so later price changes do not rewrite prior sales.
-3. When initial stock is positive, listing shall also require its cost per base unit. Every stock receipt shall record quantity and cost per base unit. Cost of sold stock shall follow FIFO across the product family (oldest available stock is sold first). If per-base-unit purchase cost changes, create a separate cost-version record under the same product family rather than changing the old cost; preserve the prior record and history.
+3. When initial stock is positive, listing shall also require its cost per base unit. Every stock receipt shall record quantity and cost per base unit. For restocks, reuse the latest saved unit cost when the vendor does not state a new cost. If a new cost is stated, show the previous and proposed cost in review and apply a separate cost-version under the same product family only after Save; preserve prior records and history. Cost of sold stock shall follow FIFO across the product family (oldest available stock is sold first).
 4. A sale record shall include business, product, quantity in the product's base unit, snapshotted selling unit price/total and cost basis, currency, actor, automatically captured UTC timestamp, and optional voice-command reference.
 5. Any authorized business member may enter a sale. Only the owner may edit stock or correct the resulting records. Every owner stock edit shall require a reason, selected from supported categories or captured by voice and confirmed in the editable transcript.
 6. Reason-based reconciliation shall follow these rules:
@@ -83,10 +83,10 @@ Product variants, unit conversion, offline stock operations, barcode workflows, 
 2. The parser shall identify the requested action, product phrase, quantity, unit, optional date range, and response language where possible.
 3. Supported command families shall include product creation/update, inventory queries and adjustments, explicit sale recording, sales/report queries, and restock-suggestion review.
 4. The application shall resolve product phrases against the active business catalogue. The LLM shall not supply trusted business or product IDs.
-5. Missing or conflicting product, action, quantity, unit, or other required details shall lead to a short clarification question in the user's language where possible.
+5. Missing or conflicting required details shall be collected in one grouped clarification wherever the required fields are known. Include a concise example and use the user's selected interface language (Urdu, English, or Roman Urdu), rather than inferring reply language from speech recognition. Preserve previously parsed intent and supplied fields when applying the clarification answer.
 6. Voice input shall be transcribed and shown as editable text before it is saved or executed. The vendor must press an explicit **Save** control to submit the reviewed transcript. Recognition alone shall not mutate inventory or record a sale.
 7. Ambiguous product matching shall require clarification. After the vendor presses Save, clear requests may execute. A sale or stock-changing action must never be duplicated on a retry.
-8. Vendor-facing written responses and interface copy shall be in Urdu script. Product names shall be shown in Urdu and English where available; the original spoken transcript may be shown for review in the language spoken.
+8. Vendor-facing written responses shall follow the selected interface language (Urdu, English, or Roman Urdu). Product names shall be shown in Urdu and English where available; the original spoken transcript may be shown for review in the language spoken.
 9. Command processing shall be synchronous for the initial release and return its resulting state. The lifecycle shall support clarification, pending confirmation where required, execution, failure, decline/cancellation, and retrieval of command status/history.
 10. Raw audio shall not be persisted. Command transcript, detected language, parsed action, status, and outcome may be retained under the approved retention policy.
 11. Login, voice, and command processing endpoints shall be rate-limited.
@@ -125,7 +125,7 @@ Product variants, unit conversion, offline stock operations, barcode workflows, 
 
 1. The frontend shall implement the user flows in `product-requirements.md` and the finalized layouts, tokens, responsive behavior, and states in `ui-ux-brief.md`, using Next.js, TypeScript, and the App Router as a responsive PWA.
 2. Every voice/text action shall show an on-screen review of the recognized text and interpreted action (including product, quantity, reason, and expected stock/sales effect where relevant). The vendor may edit the text and must press Save before execution.
-3. The frontend shall provide Android-first responsive layouts, mobile product cards, desktop tables, Urdu-script interface copy, bilingual product names, owner-only stock correction, weekly Urdu PDF reports with optional CSV, and right-to-left layout. Voice shall not offer product deletion.
+3. The frontend shall provide Android-first responsive layouts, mobile product cards, desktop tables, Urdu-script interface copy, selected-language assistant clarification replies, bilingual product names, owner-only stock correction, weekly Urdu PDF reports with optional CSV, and voice shall not offer product deletion.
 
 ## 5. API requirements
 
@@ -240,7 +240,7 @@ Add deterministic suggestions and vendor approval, then evaluate provider qualit
 - Weekly reports default to Monday–Sunday; Saturday–Friday remains an alternate option. A scheduled weekly analysis prepares reports/suggestions for on-demand retrieval.
 - Product performance considers units sold and how quickly products sell relative to others; report revenue trend as well.
 - Next.js with TypeScript and App Router is the frontend framework; the PWA is online-only.
-- Vendor input supports Urdu, Roman Urdu, and English. Written UI/response copy is in Urdu script; product names appear in Urdu and English where available.
+- Vendor input supports Urdu, Roman Urdu, and English. Written UI/response copy follows the selected interface language; product names appear in Urdu and English where available.
 - Sales history is retained for at least two years.
 - Products removed from the live catalogue remain identifiable in sales reports, with Urdu/English product names, sale-time prices, and sales details, for at least two years.
 - Supplier records and orders are excluded for now.

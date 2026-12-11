@@ -78,6 +78,8 @@ All application routes are mounted under `/api/v1`. Interactive OpenAPI document
 - `POST /commands/{command_id}/confirm`: Confirm or decline pending actions (`confirmed: true|false`).
 - `POST /commands/{command_id}/cancel`: Cancel a pending command.
 
+Voice, text-command, and clarification requests accept `X-Response-Language: ur|en|ro`. It controls the language used for assistant clarification prompts and is stored with the command so follow-up questions remain consistent.
+
 ### Agent fields on every command
 
 Every command response carries `parsed_payload.agent`: `route` (`inventory`, `sales_analysis` or `clarify`), the specialist `tool` that ran, `planner` (`deterministic` or `llm`), `reply_ur` (the Urdu reply to show/speak), `explanation_ur` for reports and restock suggestions, and the step trace. `parsed_payload.agent_history` keeps the last 10 runs. Clarification questions in `clarification_message` are Urdu first, with the English original on the second line.

@@ -21,7 +21,10 @@ from app.modules.business.service import BusinessContext, BusinessService
 from app.modules.commands.models import VoiceCommand
 from app.modules.commands.repository import CommandRepository
 from app.modules.commands.schemas import CommandResponse
-from app.modules.commands.urdu_messages import bilingual
+from app.modules.commands.urdu_messages import (
+    localize_clarification,
+    missing_details_question,
+)
 from app.modules.inventory.schemas import StockAdjustmentRequest
 from app.modules.inventory.service import InventoryService
 from app.modules.products.models import Product
@@ -139,6 +142,7 @@ class CommandOrchestrationService:
         user_id: uuid.UUID,
         transcript: str | None = None,
         language: str | None = None,
+        response_language: str = "ur",
     ) -> VoiceCommand:
         return await self.repo.create_command(
             business_id=business_id,
@@ -146,6 +150,7 @@ class CommandOrchestrationService:
             status=CommandStatus.RECEIVED.value,
             transcript=transcript,
             language=language,
+            response_language=response_language,
         )
 
     async def prepare_sale_preview(
@@ -154,6 +159,7 @@ class CommandOrchestrationService:
         context: BusinessContext,
         user_id: uuid.UUID,
         payload: SaleCreateRequest,
+        response_language: str = "ur",
     ) -> CommandResponse:
         """Convert a manual sale form into the same review-before-save command flow."""
         product = await self.product_service.repo.get_by_id(
@@ -177,6 +183,7 @@ class CommandOrchestrationService:
                 f"{product.name_en}"
             ),
             language="en",
+            response_language=response_language,
         )
         command.intent = parsed.intent.value
         command.parsed_payload = {
@@ -220,6 +227,7 @@ class CommandOrchestrationService:
         product_id: uuid.UUID,
         quantity: Decimal,
         unit_cost: Decimal,
+        response_language: str = "ur",
     ) -> CommandResponse:
         """Create a reviewed stock-in command from a manual or suggested restock."""
         BusinessService.validate_role(context.membership, (BusinessRole.OWNER,))
@@ -261,6 +269,7 @@ class CommandOrchestrationService:
             user_id=user_id,
             transcript=f"Restock {quantity} {product.unit_code} {product.name_en}",
             language="en",
+            response_language=response_language,
         )
         command.intent = parsed.intent.value
         command.parsed_payload = {
@@ -282,6 +291,7 @@ class CommandOrchestrationService:
         context: BusinessContext,
         user_id: uuid.UUID,
         payload: ProductCreateRequest,
+        response_language: str = "ur",
     ) -> CommandResponse:
         """Stage a manually entered product for the same explicit review and Save flow."""
         if payload.initial_stock > 0:
@@ -323,6 +333,7 @@ class CommandOrchestrationService:
             user_id=user_id,
             transcript=f"نیا پروڈکٹ درج کریں: {payload.name_ur} / {payload.name_en}",
             language="ur",
+            response_language=response_language,
         )
         command.intent = parsed.intent.value
         command.parsed_payload = {
@@ -343,6 +354,7 @@ class CommandOrchestrationService:
         context: BusinessContext,
         user_id: uuid.UUID,
         payload: StockAdjustmentRequest,
+        response_language: str = "ur",
     ) -> CommandResponse:
         """Stage manual stock edits as reviewed commands, just like spoken edits."""
         BusinessService.validate_role(context.membership, (BusinessRole.OWNER,))
@@ -396,6 +408,7 @@ class CommandOrchestrationService:
             user_id=user_id,
             transcript=f"اسٹاک درست کریں: {product.name_ur}",
             language="ur",
+            response_language=response_language,
         )
         command.intent = parsed.intent.value
         command.parsed_payload = {
@@ -430,6 +443,7 @@ class CommandOrchestrationService:
         user_id: uuid.UUID,
         product_id: uuid.UUID,
         payload: ProductUpdateRequest,
+        response_language: str = "ur",
     ) -> CommandResponse:
         BusinessService.validate_role(
             context.membership,
@@ -467,6 +481,7 @@ class CommandOrchestrationService:
             user_id=user_id,
             transcript=f"پروڈکٹ کی تفصیل تبدیل کریں: {product.name_ur}",
             language="ur",
+            response_language=response_language,
         )
         command.intent = parsed.intent.value
         command.parsed_payload = {
@@ -491,6 +506,7 @@ class CommandOrchestrationService:
         filename: str | None,
         content_type: str | None,
         language_hint: str | None = None,
+        response_language: str = "ur",
     ) -> CommandResponse:
         audio_input: AudioInput = self.stt_service.validate_audio(
             content=audio_bytes,
@@ -501,6 +517,7 @@ class CommandOrchestrationService:
             business_id=context.business.id,
             user_id=user_id,
             language=language_hint,
+            response_language=response_language,
         )
 
         try:
@@ -533,12 +550,14 @@ class CommandOrchestrationService:
         user_id: uuid.UUID,
         text: str,
         language_hint: str | None = None,
+        response_language: str = "ur",
     ) -> CommandResponse:
         command = await self.create_command(
             business_id=context.business.id,
             user_id=user_id,
             transcript=text,
             language=language_hint,
+            response_language=response_language,
         )
         return await self._interpret_and_route(
             command=command,
@@ -752,51 +771,50 @@ class CommandOrchestrationService:
         context: BusinessContext,
     ) -> CommandResponse:
         assert parsed.product_name is not None
+        missing_fields: list[str] = []
         if parsed.intent in (CommandIntent.ADD_STOCK, CommandIntent.SET_STOCK):
             if parsed.quantity is None:
-                return await self.request_clarification(
-                    command,
-                    f"'{parsed.product_name}' does not exist yet. What quantity would you like "
-                    "to start with?",
+                missing_fields.append("quantity")
+            if parsed.quantity is not None and (
+                parsed.quantity < Decimal("0")
+                or (
+                    parsed.intent == CommandIntent.ADD_STOCK
+                    and parsed.quantity <= Decimal("0")
                 )
-            if parsed.quantity < Decimal("0") or (
-                parsed.intent == CommandIntent.ADD_STOCK and parsed.quantity <= Decimal("0")
             ):
                 return await self.request_clarification(
                     command,
                     "Please provide a valid positive quantity.",
+                    pending_fields=["quantity"],
                 )
 
         unit = self.parser_service.extract_unit(parsed)
         if unit is None:
-            return await self.request_clarification(
-                command,
-                f"'{parsed.product_name}' is not in your product list. "
-                "Please specify a valid unit (piece, packet, box, kg, gram, litre, ml, dozen).",
-            )
-
+            missing_fields.append("unit")
         if not parsed.name_ur:
-            return await self.request_clarification(
-                command,
-                f"What Urdu display name should I save for {parsed.product_name}?",
-            )
+            missing_fields.append("name_ur")
         if not parsed.name_en:
-            return await self.request_clarification(
-                command,
-                f"What English display name should I save for {parsed.product_name}?",
-            )
+            missing_fields.append("name_en")
 
         initial_stock = parsed.quantity if parsed.quantity is not None else Decimal("0")
         if parsed.selling_price is None:
-            return await self.request_clarification(
-                command,
-                f"What is the selling price per {unit.value} for {parsed.product_name}?",
-            )
+            missing_fields.append("selling_price")
         if initial_stock > Decimal("0") and parsed.unit_cost is None:
+            missing_fields.append("unit_cost")
+        if missing_fields:
             return await self.request_clarification(
                 command,
-                f"What is the per-{unit.value} cost for {parsed.product_name}?",
+                missing_details_question(
+                    product_name=parsed.product_name,
+                    fields=missing_fields,
+                    unit=unit.value if unit else None,
+                    language=command.response_language,
+                    new_product=True,
+                ),
+                pending_fields=missing_fields,
+                message_is_localized=True,
             )
+        assert unit is not None
         if parsed.intent in (CommandIntent.ADD_STOCK, CommandIntent.SET_STOCK) or (
             initial_stock > Decimal("0")
         ):
@@ -893,6 +911,53 @@ class CommandOrchestrationService:
         ):
             BusinessService.validate_role(context.membership, (BusinessRole.OWNER,))
 
+        if parsed.intent in (CommandIntent.ADD_STOCK, CommandIntent.SET_STOCK) and (
+            parsed.intent == CommandIntent.ADD_STOCK
+            or (
+                parsed.quantity is not None
+                and parsed.quantity > product.current_stock
+            )
+        ):
+            additions: dict[str, Any] = {}
+            if parsed.unit is None:
+                additions["unit"] = product.unit_code
+            if parsed.unit_cost is None and product.purchase_price is not None:
+                additions["unit_cost"] = Decimal(product.purchase_price)
+            if additions:
+                parsed = parsed.model_copy(update=additions)
+            unit = self.parser_service.extract_unit(parsed)
+            missing_fields = []
+            if parsed.quantity is None:
+                missing_fields.append("quantity")
+            if unit is None:
+                missing_fields.append("unit")
+            requires_cost = parsed.intent == CommandIntent.ADD_STOCK or (
+                parsed.intent == CommandIntent.SET_STOCK
+                and parsed.quantity is not None
+                and parsed.quantity > product.current_stock
+            )
+            if requires_cost and parsed.unit_cost is None:
+                missing_fields.append("unit_cost")
+            if unit is not None and unit.value != product.unit_code:
+                return await self.request_clarification(
+                    command,
+                    f"'{product.name}' is tracked in '{product.unit_code}', not '{unit.value}'. "
+                    "Please clarify the quantity in the configured unit.",
+                    pending_fields=["unit", "quantity"],
+                )
+            if missing_fields:
+                return await self.request_clarification(
+                    command,
+                    missing_details_question(
+                        product_name=product.name_en,
+                        fields=missing_fields,
+                        unit=product.unit_code,
+                        language=command.response_language,
+                    ),
+                    pending_fields=missing_fields,
+                    message_is_localized=True,
+                )
+
         if parsed.intent in (
             CommandIntent.ADD_STOCK,
             CommandIntent.REMOVE_STOCK,
@@ -937,8 +1002,8 @@ class CommandOrchestrationService:
                         command.parsed_payload = payload
                         return await self.request_clarification(
                             command,
-                            "کیا یہ مال گاہک کو فروخت ہوا تھا؟ (فروخت / فروخت نہیں) "
                             "Was this stock sold to a customer? Answer sale or non-sale.",
+                            pending_fields=["other_classification"],
                         )
                     if parsed.other_classification == "sale":
                         sold = (
@@ -998,12 +1063,6 @@ class CommandOrchestrationService:
                     command,
                     f"Set a selling price for {product.name} before recording a sale.",
                 )
-            if parsed.intent == CommandIntent.ADD_STOCK and parsed.unit_cost is None:
-                return await self.request_clarification(
-                    command,
-                    f"What is the cost per {product.unit_code} for this restock?",
-                )
-
             unit = self.parser_service.extract_unit(parsed)
             if unit is None and parsed.intent == CommandIntent.RECORD_SALE:
                 unit = UnitCode(product.unit_code)
@@ -1145,7 +1204,8 @@ class CommandOrchestrationService:
         )
         return await self.request_clarification(
             command,
-            f"کون سی فروخت غلط تھی؟ نمبر بتائیں۔ Which sale was the mistake? {lines}",
+            f"Which sale was the mistake? Reply with its number: {lines}.",
+            pending_fields=["sale_candidate"],
         )
 
     async def _prepare_sale_correction(
@@ -1237,6 +1297,7 @@ class CommandOrchestrationService:
         sale_id: uuid.UUID,
         corrected_quantity: Decimal,
         reason_note: str | None = None,
+        response_language: str = "ur",
     ) -> CommandResponse:
         """Manual sales-history form: preview voiding or reducing one sale."""
         BusinessService.validate_role(context.membership, (BusinessRole.OWNER,))
@@ -1267,6 +1328,7 @@ class CommandOrchestrationService:
             user_id=user_id,
             transcript=f"فروخت درست کریں: {sale.product_name_ur}",
             language="ur",
+            response_language=response_language,
         )
         command.parsed_payload = {"source": "manual_sale_correction_form"}
         return await self._sale_correction_review(
@@ -1354,9 +1416,20 @@ class CommandOrchestrationService:
         self,
         command: VoiceCommand,
         message: str,
+        *,
+        pending_fields: list[str] | None = None,
+        message_is_localized: bool = False,
     ) -> CommandResponse:
         self._transition_status(command, CommandStatus.NEEDS_CLARIFICATION)
-        command.clarification_message = bilingual(message)
+        if pending_fields is not None:
+            payload = dict(command.parsed_payload or {})
+            payload["pending_fields"] = pending_fields
+            command.parsed_payload = payload
+        command.clarification_message = (
+            message
+            if message_is_localized
+            else localize_clarification(message, command.response_language)
+        )
         await self.session.commit()
         await self.session.refresh(command)
         return CommandResponse.model_validate(command)
@@ -1391,6 +1464,28 @@ class CommandOrchestrationService:
             "stock_before": str(previous),
             "stock_after": str(next_stock),
         }
+        if parsed.intent in (CommandIntent.ADD_STOCK, CommandIntent.SET_STOCK) and (
+            parsed.intent == CommandIntent.ADD_STOCK or next_stock > previous
+        ):
+            previous_unit_cost = (
+                Decimal(product.purchase_price)
+                if product.purchase_price is not None
+                else None
+            )
+            proposed_unit_cost = (
+                Decimal(parsed.unit_cost) if parsed.unit_cost is not None else None
+            )
+            payload["review"].update(
+                {
+                    "unit_cost_before": (
+                        str(previous_unit_cost) if previous_unit_cost is not None else None
+                    ),
+                    "unit_cost_after": (
+                        str(proposed_unit_cost) if proposed_unit_cost is not None else None
+                    ),
+                    "unit_cost_changed": previous_unit_cost != proposed_unit_cost,
+                }
+            )
         if parsed.intent == CommandIntent.RECORD_SALE:
             assert product.selling_price is not None
             unit_price = Decimal(product.selling_price)
@@ -1505,6 +1600,7 @@ class CommandOrchestrationService:
         user_id: uuid.UUID,
         command_id: uuid.UUID,
         answer: str,
+        response_language: str | None = None,
     ) -> CommandResponse:
         command = await self.repo.get_by_id_for_update(
             business_id=context.business.id,
@@ -1526,6 +1622,9 @@ class CommandOrchestrationService:
         payload_dict = dict(command.parsed_payload or {})
         raw_parsed = payload_dict.get("parsed") or {}
         prior_parsed = ParsedCommand.model_validate(raw_parsed)
+        if response_language in {"ur", "en", "ro"}:
+            command.response_language = response_language
+        pending_fields = payload_dict.get("pending_fields") or []
         candidates = payload_dict.get("candidates") or []
 
         # 0a. The vendor is choosing which recorded sale was the mistake (by number).
@@ -1546,6 +1645,7 @@ class CommandOrchestrationService:
             if classification is not None:
                 prior_parsed.other_classification = classification
                 payload_dict.pop("awaiting", None)
+                payload_dict.pop("pending_fields", None)
                 payload_dict["parsed"] = prior_parsed.model_dump(mode="json")
                 command.parsed_payload = payload_dict
                 command.clarification_message = None
@@ -1604,12 +1704,55 @@ class CommandOrchestrationService:
 
         interpretation = await self.parser_service.interpret_transcript(
             combined_text,
-            context={"language_hint": command.language},
+            context={
+                "language_hint": command.language,
+                "pending_fields": pending_fields,
+                "prior_intent": prior_parsed.intent.value,
+                "prior_product_name": prior_parsed.product_name,
+            },
         )
-        new_parsed = interpretation.parsed
+        interpreted = interpretation.parsed
+        fields_to_update = pending_fields or [
+            "product_name",
+            "name_ur",
+            "name_en",
+            "selling_price",
+            "category",
+            "low_stock_threshold",
+            "reason_code",
+            "quantity",
+            "unit_cost",
+            "unit",
+            "reason",
+            "reason_note",
+            "other_classification",
+            "report_period",
+            "week_start",
+        ]
+        updates: dict[str, Any] = {}
+        for field in fields_to_update:
+            value = getattr(interpreted, field, None)
+            if value is not None:
+                updates[field] = value
+        if len(pending_fields) == 1 and pending_fields[0] in {
+            "quantity",
+            "unit_cost",
+            "selling_price",
+        } and pending_fields[0] not in updates:
+            numeric_answer = _single_numeric_answer(answer)
+            if numeric_answer is not None:
+                updates[pending_fields[0]] = numeric_answer
+        updates["intent"] = (
+            interpreted.intent
+            if interpreted.intent != CommandIntent.UNKNOWN
+            else prior_parsed.intent
+        )
+        updates["language"] = interpreted.language or prior_parsed.language
+        new_parsed = prior_parsed.model_copy(update=updates)
         command.intent = new_parsed.intent.value
         payload_dict["parsed"] = new_parsed.model_dump(mode="json")
         payload_dict.pop("candidates", None)
+        payload_dict.pop("pending_fields", None)
         command.parsed_payload = payload_dict
         command.clarification_message = None
 
@@ -2490,6 +2633,15 @@ def _parse_choice_number(answer: str) -> int | None:
         return int(digits[0])
     words = {_NUMBER_WORDS[w] for w in re.findall(r"[\w']+", text) if w in _NUMBER_WORDS}
     return words.pop() if len(words) == 1 else None
+
+
+def _single_numeric_answer(answer: str) -> Decimal | None:
+    text = answer.translate(_URDU_DIGITS)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", text)
+    numbers = re.findall(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])", text)
+    if len(numbers) != 1:
+        return None
+    return Decimal(numbers[0])
 
 
 _NON_SALE_MARKERS = (

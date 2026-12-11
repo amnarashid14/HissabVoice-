@@ -8,6 +8,8 @@ export const metadata: Metadata = {
   description: "بول کر انوینٹری، فروخت اور روزانہ حساب سنبھالیں۔",
   manifest: "/manifest.json",
   applicationName: "HissabVoice",
+  appleWebApp: { capable: true, title: "HissabVoice", statusBarStyle: "default" },
+  icons: { icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/icon-192.png" },
 };
 
 export const viewport: Viewport = {

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import (
     get_current_business_context,
     get_current_user,
+    get_response_language,
     require_business_roles,
 )
 from app.database.connection import get_db_session
@@ -31,6 +32,7 @@ router = APIRouter(prefix="/inventory", tags=["inventory"])
 @router.post("/preview", response_model=CommandResponse)
 async def preview_stock_adjustment(
     payload: StockAdjustmentRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(require_business_roles(BusinessRole.OWNER)),
     session: AsyncSession = Depends(get_db_session),
@@ -39,6 +41,7 @@ async def preview_stock_adjustment(
         context=context,
         user_id=current_user.id,
         payload=payload,
+        response_language=response_language,
     )
 
 
@@ -49,6 +52,7 @@ async def preview_stock_adjustment(
 )
 async def adjust_stock(
     payload: StockAdjustmentRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(require_business_roles(BusinessRole.OWNER)),
     session: AsyncSession = Depends(get_db_session),
@@ -57,6 +61,7 @@ async def adjust_stock(
         context=context,
         user_id=current_user.id,
         payload=payload,
+        response_language=response_language,
     )
 
 

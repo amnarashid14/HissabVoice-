@@ -22,6 +22,7 @@ class CommandRepository:
         status: str,
         transcript: str | None = None,
         language: str | None = None,
+        response_language: str = "ur",
     ) -> VoiceCommand:
         cmd = VoiceCommand(
             business_id=business_id,
@@ -29,6 +30,7 @@ class CommandRepository:
             status=status,
             transcript=transcript,
             language=language,
+            response_language=response_language,
         )
         self.session.add(cmd)
         await self.session.flush()

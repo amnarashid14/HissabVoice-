@@ -129,6 +129,12 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const token = typeof window !== "undefined" ? sessionStorage.getItem("hv_access") : null;
   const businessId = typeof window !== "undefined" ? sessionStorage.getItem("hv_business") : null;
   const headers = new Headers(options.headers);
+  if (typeof window !== "undefined") {
+    const selectedLanguage = localStorage.getItem("hv_lang");
+    if (selectedLanguage === "ur" || selectedLanguage === "en" || selectedLanguage === "ro") {
+      headers.set("X-Response-Language", selectedLanguage);
+    }
+  }
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -158,6 +164,12 @@ export async function apiBlob(path: string, options: RequestInit = {}): Promise<
   const token = typeof window !== "undefined" ? sessionStorage.getItem("hv_access") : null;
   const businessId = typeof window !== "undefined" ? sessionStorage.getItem("hv_business") : null;
   const headers = new Headers(options.headers);
+  if (typeof window !== "undefined") {
+    const selectedLanguage = localStorage.getItem("hv_lang");
+    if (selectedLanguage === "ur" || selectedLanguage === "en" || selectedLanguage === "ro") {
+      headers.set("X-Response-Language", selectedLanguage);
+    }
+  }
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

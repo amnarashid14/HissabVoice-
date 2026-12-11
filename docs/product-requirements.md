@@ -49,7 +49,7 @@ Any authorized business member may enter a sale. Only the owner may edit stock o
 ## 5. Product principles
 
 - **Vendor reviews every action:** speech recognition or agent analysis alone never saves data. The vendor reviews the transcript and interpreted action on screen, edits if needed, and presses Save.
-- **Speak naturally:** accept Urdu, Roman Urdu, English, and mixed commands. Written interface and assistant responses are in Urdu script. Product names appear in Urdu and English where available.
+- **Speak naturally:** accept Urdu, Roman Urdu, English, and mixed commands. Interface copy uses Urdu script; assistant clarification replies follow the vendor's selected language (Urdu, English, or Roman Urdu). Product names appear in Urdu and English where available.
 - **Agents do the paperwork:** one orchestrator routes work to inventory and sales-analysis specialists. The specialists prepare changes and analysis; the application validates and records them only after the review/save step.
 - **Keep records explainable:** every stock change has a reason, and reports distinguish sales from household use, spoilage, and corrections.
 - **Protect history:** removing a product from the live catalogue must not erase retained sales records.
@@ -59,11 +59,13 @@ Any authorized business member may enter a sale. Only the owner may edit stock o
 ### 6.1 Add a product
 
 1. Owner or manager speaks a product-listing request, or enters it as text.
-2. The system transcribes/parses the request and asks for any missing required product information.
+2. The system transcribes/parses the request and asks for all known missing required product information together in one clarification, with a concise example in the vendor's selected language. Already understood details are preserved when applying the answer.
 3. The review screen shows Urdu name, English name, unit, selling price, opening stock, per-base-unit cost price for any opening stock, and the automatically captured listing time.
 4. Vendor edits the transcript or details if needed and presses Save.
 5. The product and opening stock are recorded; the opening stock is visible in inventory history.
 6. If the purchase cost per base unit changes, the vendor lists a new cost-version record under the same product family. The prior cost/history is not overwritten. Voice matching resolves the shared name to the family; the review screen makes the cost version clear.
+
+For a restock, reuse the product's latest saved purchase cost when the vendor does not state a new cost. If the vendor states a changed cost, show both the previously saved and proposed cost in review; apply the new cost-version only after Save.
 
 ### 6.2 Update a product or inventory
 
@@ -157,7 +159,7 @@ Any authorized business member may enter a sale. Only the owner may edit stock o
 ### 7.5 Language and time
 
 - Voice/text inputs support Urdu, Roman Urdu, English, and mixed Urdu-English, subject to evaluated speech recognition quality.
-- Vendor-facing written copy and agent responses use Urdu script. Product names display in both Urdu and English where available.
+- Vendor-facing interface copy uses Urdu script; assistant clarification replies follow the selected language (Urdu, English, or Roman Urdu). Product names display in both Urdu and English where available.
 - Pakistani businesses default to `Asia/Karachi`; owner can change business timezone.
 - System captures current time automatically at Save, stores UTC timestamps, and displays local business time. Google API is not needed for time capture.
 

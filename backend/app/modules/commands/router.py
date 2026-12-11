@@ -5,7 +5,11 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_business_context, get_current_user
+from app.api.dependencies import (
+    get_current_business_context,
+    get_current_user,
+    get_response_language,
+)
 from app.core.rate_limit import rate_limit_ai
 from app.database.connection import get_db_session
 from app.modules.auth.models import User
@@ -34,6 +38,7 @@ router = APIRouter(tags=["commands"])
 async def submit_voice_command(
     audio: UploadFile = File(...),
     language_hint: str | None = Form(default=None),
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(get_current_business_context),
     session: AsyncSession = Depends(get_db_session),
@@ -47,6 +52,7 @@ async def submit_voice_command(
         filename=audio.filename,
         content_type=audio.content_type,
         language_hint=language_hint,
+        response_language=response_language,
     )
 
 
@@ -58,6 +64,7 @@ async def submit_voice_command(
 )
 async def submit_text_command(
     payload: TextCommandRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(get_current_business_context),
     session: AsyncSession = Depends(get_db_session),
@@ -68,6 +75,7 @@ async def submit_text_command(
         user_id=current_user.id,
         text=payload.text,
         language_hint=payload.language_hint,
+        response_language=response_language,
     )
 
 
@@ -118,6 +126,7 @@ async def get_command(
 async def clarify_command(
     command_id: uuid.UUID,
     payload: CommandClarifyRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(get_current_business_context),
     session: AsyncSession = Depends(get_db_session),
@@ -128,6 +137,7 @@ async def clarify_command(
         user_id=current_user.id,
         command_id=command_id,
         answer=payload.answer,
+        response_language=response_language,
     )
 
 

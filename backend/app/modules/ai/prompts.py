@@ -58,6 +58,10 @@ Rules:
 3. If the command has conflicting instructions or missing crucial details
    (e.g. missing quantity for add/remove/set), set "needs_clarification": true
    and provide a helpful "clarification_question".
+   For a clarification reply, context may include prior_intent, prior_product_name, and
+   pending_fields. Treat the transcript as one ongoing request: keep its prior action and
+   already supplied product/quantity/unit values, and use the reply to fill the pending
+   fields. A bare number answers a pending numeric field when the question identifies it.
    For stock-in commands (add_stock), extract the per-unit purchase cost when explicitly
    stated; never infer or invent a cost. When the input is Roman Urdu or English, always
    try to infer name_ur (Urdu script) and name_en (English) from the product name so the
@@ -112,7 +116,15 @@ def build_interpretation_messages(
         safe_context = {
             k: v
             for k, v in context.items()
-            if k in {"language_hint", "business_type", "known_product_names"}
+            if k
+            in {
+                "language_hint",
+                "business_type",
+                "known_product_names",
+                "pending_fields",
+                "prior_intent",
+                "prior_product_name",
+            }
         }
         if safe_context:
             user_payload["context"] = safe_context

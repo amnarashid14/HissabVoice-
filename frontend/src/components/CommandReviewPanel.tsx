@@ -16,6 +16,7 @@ import {
   speak,
   unitUrdu,
 } from "@/lib/api";
+import { useLang } from "@/lib/lang-context";
 
 type Candidate = { id: string; name: string; unit_code?: string };
 type SaleCandidate = { id: string; quantity: string; unit_code: string; total_amount: string; created_at: string };
@@ -38,6 +39,7 @@ export function CommandReviewPanel({
   onClose: () => void;
   onSaved?: (command: Command) => void;
 }) {
+  const { lang } = useLang();
   const [command, setCommand] = useState(initialCommand);
   const [transcript, setTranscript] = useState(initialCommand.transcript ?? "");
   const [busy, setBusy] = useState(false);
@@ -226,7 +228,7 @@ export function CommandReviewPanel({
               </div>
             ) : (
               <VoiceClarification
-                lang="ur-PK"
+                lang={lang === "en" ? "en-PK" : "ur-PK"}
                 busy={busy}
                 onSubmit={(text) => clarify(text)}
               />
@@ -253,7 +255,19 @@ export function CommandReviewPanel({
               <div className="review-grid">
                 <ReviewLine label="پروڈکٹ" value={<BilingualName ur={review.product_name_ur ?? parsed.name_ur ?? parsed.product_name} en={review.product_name_en ?? parsed.name_en} />} />
                 {parsed.quantity !== undefined && parsed.quantity !== null && <ReviewLine label="مقدار" value={`${qty(String(parsed.quantity))} ${unitUrdu(String(parsed.unit ?? review.unit_code ?? ""))}`} />}
-                {parsed.unit_cost !== undefined && parsed.unit_cost !== null && <ReviewLine label="فی اکائی لاگت" value={money(String(parsed.unit_cost))} />}
+                {parsed.unit_cost !== undefined && parsed.unit_cost !== null && (
+                  review.unit_cost_changed ? (
+                    <>
+                      <ReviewLine
+                        label="پرانا فی اکائی خرچ"
+                        value={review.unit_cost_before ? money(String(review.unit_cost_before)) : "پہلے محفوظ نہیں تھا"}
+                      />
+                      <ReviewLine label="نیا فی اکائی خرچ" value={money(String(review.unit_cost_after ?? parsed.unit_cost))} />
+                    </>
+                  ) : (
+                    <ReviewLine label="فی اکائی لاگت" value={money(String(parsed.unit_cost))} />
+                  )
+                )}
                 {parsed.selling_price !== undefined && parsed.selling_price !== null && <ReviewLine label="فروخت کی قیمت" value={money(String(parsed.selling_price))} />}
                 {Boolean(parsed.reason_code) && <ReviewLine label="وجہ" value={reasonUrdu(String(parsed.reason_code))} />}
                 {Boolean(parsed.reason_note) && <ReviewLine label="نوٹ" value={String(parsed.reason_note)} />}
@@ -394,7 +408,7 @@ function VoiceClarification({
         }
         const form = new FormData();
         form.set("audio", new File([blob], "answer.webm", { type: blob.type || "audio/webm" }));
-        form.set("language_hint", "ur");
+        form.set("language_hint", lang === "en" ? "en" : "ur");
         setTranscribing(true);
         void api<{ transcript: string }>("/voice/transcribe", { method: "POST", body: form })
           .then((result) => {

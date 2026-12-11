@@ -6,7 +6,11 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_business_context, get_current_user
+from app.api.dependencies import (
+    get_current_business_context,
+    get_current_user,
+    get_response_language,
+)
 from app.core.exceptions import BadRequestError
 from app.database.connection import get_db_session
 from app.modules.auth.models import User
@@ -23,6 +27,7 @@ router = APIRouter(prefix="/sales", tags=["sales"])
 @router.post("/preview", response_model=CommandResponse, status_code=201)
 async def create_sale(
     payload: SaleCreateRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(get_current_business_context),
     session: AsyncSession = Depends(get_db_session),
@@ -31,6 +36,7 @@ async def create_sale(
         context=context,
         user_id=current_user.id,
         payload=payload,
+        response_language=response_language,
     )
 
 
@@ -38,6 +44,7 @@ async def create_sale(
 async def preview_sale_correction(
     sale_id: uuid.UUID,
     payload: SaleCorrectionRequest,
+    response_language: str = Depends(get_response_language),
     current_user: User = Depends(get_current_user),
     context: BusinessContext = Depends(get_current_business_context),
     session: AsyncSession = Depends(get_db_session),
@@ -49,6 +56,7 @@ async def preview_sale_correction(
         sale_id=sale_id,
         corrected_quantity=payload.corrected_quantity,
         reason_note=payload.reason_note,
+        response_language=response_language,
     )
 
 

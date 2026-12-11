@@ -33,7 +33,7 @@ The UI must hide unavailable actions and the backend must continue to enforce pe
 2. **Voice with visible control:** voice is prominent, but speech never saves a change. Every interpreted action is reviewed and explicitly saved by the user.
 3. **Readable over dense:** use large stock figures, short Urdu labels, breathing room, and progressively disclosed advanced fields.
 4. **Ledger clarity:** show what changed, when it changed, why it changed, and the resulting balance.
-5. **Bilingual identity:** written interface copy is Urdu script and RTL; product names are shown in Urdu and English where available. Voice input accepts Urdu, Roman Urdu, English, and mixed speech.
+5. **Bilingual identity:** written interface copy is Urdu script and RTL; assistant clarification replies follow the selected language (Urdu, English, or Roman Urdu). Product names are shown in Urdu and English where available. Voice input accepts Urdu, Roman Urdu, English, and mixed speech.
 6. **Meaning is never color-only:** pair status color with a word and, where helpful, an icon.
 7. **Calm feedback:** motion and notifications explain an action; they do not compete with the vendor's work.
 
@@ -267,7 +267,7 @@ Respect `prefers-reduced-motion`; disable/reduce nonessential transitions. Do no
 
 ## 12. Interface language and content rules
 
-- Vendor-facing interface and assistant explanations use Urdu script. Voice accepts Urdu, Roman Urdu, English, and mixed language.
+- Vendor-facing interface copy uses Urdu script. Assistant clarification replies follow the selected language. Voice accepts Urdu, Roman Urdu, English, and mixed language.
 - Product name appears in Urdu and English where available; preserve the saved spelling across cards, sales, reports, and archived history.
 - Use short, familiar verbs and consistent action names. The same action label must be used in the button, preview, and completion message.
 - Confirmation copy states the product and resulting quantity. Error copy identifies the issue and next step; avoid technical provider terms.

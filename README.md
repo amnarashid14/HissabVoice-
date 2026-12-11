@@ -14,6 +14,7 @@ HissabVoice helps shop owners replace handwritten stock registers with a reviewe
 | Live API | [hissabvoice-backend-production.up.railway.app](https://hissabvoice-backend-production.up.railway.app/) |
 | Live API docs | [Interactive OpenAPI docs](https://hissabvoice-backend-production.up.railway.app/docs) |
 | Live API health | [Health endpoint](https://hissabvoice-backend-production.up.railway.app/health) |
+| Sample weekly report | [View/download generated PDF](hissab-weekly-2026-12-07.pdf) |
 | Local app | [http://localhost:3000](http://localhost:3000) |
 | Local API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
 | Local API health | [http://localhost:8000/health](http://localhost:8000/health) |

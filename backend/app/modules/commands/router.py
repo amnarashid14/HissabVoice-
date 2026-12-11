@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_business_context, get_current_user
@@ -14,6 +14,8 @@ from app.modules.commands.schemas import (
     CommandClarifyRequest,
     CommandConfirmRequest,
     CommandResponse,
+    CommandReviewRequest,
+    CommandSelectRequest,
     TextCommandRequest,
 )
 from app.modules.commands.service import CommandOrchestrationService
@@ -130,6 +132,26 @@ async def clarify_command(
 
 
 @router.post(
+    "/commands/{command_id}/select",
+    response_model=CommandResponse,
+    summary="Pick one of the offered product or sale candidates on screen",
+)
+async def select_command_candidate(
+    command_id: uuid.UUID,
+    payload: CommandSelectRequest,
+    current_user: User = Depends(get_current_user),
+    context: BusinessContext = Depends(get_current_business_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> CommandResponse:
+    return await CommandOrchestrationService(session).select_candidate(
+        context=context,
+        user_id=current_user.id,
+        command_id=command_id,
+        candidate_id=payload.candidate_id,
+    )
+
+
+@router.post(
     "/commands/{command_id}/confirm",
     response_model=CommandResponse,
     summary="Confirm or decline a pending command (e.g., unknown product creation)",
@@ -147,6 +169,50 @@ async def confirm_command(
         user_id=current_user.id,
         command_id=command_id,
         confirmed=payload.confirmed,
+    )
+
+
+@router.put(
+    "/commands/{command_id}/review",
+    response_model=CommandResponse,
+    dependencies=[Depends(rate_limit_ai)],
+    summary="Edit transcript or interpreted fields while reviewing or clarifying a command",
+)
+async def review_command(
+    command_id: uuid.UUID,
+    payload: CommandReviewRequest,
+    current_user: User = Depends(get_current_user),
+    context: BusinessContext = Depends(get_current_business_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> CommandResponse:
+    service = CommandOrchestrationService(session)
+    return await service.review_command(
+        context=context,
+        user_id=current_user.id,
+        command_id=command_id,
+        transcript=payload.transcript,
+        parsed=payload.parsed,
+    )
+
+
+@router.post(
+    "/commands/{command_id}/save",
+    response_model=CommandResponse,
+    summary="Save and execute a vendor-reviewed command",
+)
+async def save_reviewed_command(
+    command_id: uuid.UUID,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=128),
+    current_user: User = Depends(get_current_user),
+    context: BusinessContext = Depends(get_current_business_context),
+    session: AsyncSession = Depends(get_db_session),
+) -> CommandResponse:
+    service = CommandOrchestrationService(session)
+    return await service.save_reviewed_command(
+        context=context,
+        user_id=current_user.id,
+        command_id=command_id,
+        idempotency_key=idempotency_key,
     )
 
 

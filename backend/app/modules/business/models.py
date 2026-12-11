@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -22,6 +23,12 @@ class Business(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """Vendor business entity supporting arbitrary vendor categories."""
 
     __tablename__ = "businesses"
+    __table_args__ = (
+        CheckConstraint(
+            "report_week_start IN ('monday', 'saturday')",
+            name="valid_report_week_start",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     business_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -29,6 +36,9 @@ class Business(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     country_code: Mapped[str | None] = mapped_column(CHAR(2), nullable=True)
     default_currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    report_week_start: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="monday", server_default=text("'monday'")
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     members: Mapped[list["BusinessMember"]] = relationship(

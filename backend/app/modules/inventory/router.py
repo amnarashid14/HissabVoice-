@@ -2,51 +2,61 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_business_context, get_current_user
-from app.core.exceptions import BadRequestError
+from app.api.dependencies import (
+    get_current_business_context,
+    get_current_user,
+    require_business_roles,
+)
 from app.database.connection import get_db_session
 from app.modules.auth.models import User
 from app.modules.business.service import BusinessContext
+from app.modules.commands.schemas import CommandResponse
+from app.modules.commands.service import CommandOrchestrationService
 from app.modules.inventory.schemas import (
     InventorySummaryResponse,
     LowStockItemResponse,
     StockAdjustmentRequest,
-    StockAdjustmentResponse,
     StockMovementResponse,
 )
 from app.modules.inventory.service import InventoryService
-from app.shared.enums import MovementType
+from app.shared.enums import BusinessRole, MovementType
 from app.shared.schemas import PaginatedResponse
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
 
+@router.post("/preview", response_model=CommandResponse)
+async def preview_stock_adjustment(
+    payload: StockAdjustmentRequest,
+    current_user: User = Depends(get_current_user),
+    context: BusinessContext = Depends(require_business_roles(BusinessRole.OWNER)),
+    session: AsyncSession = Depends(get_db_session),
+) -> CommandResponse:
+    return await CommandOrchestrationService(session).prepare_stock_adjustment_preview(
+        context=context,
+        user_id=current_user.id,
+        payload=payload,
+    )
+
+
 @router.post(
     "/adjustments",
-    response_model=StockAdjustmentResponse,
-    summary="Execute a stock adjustment (add_stock, remove_stock, set_stock) with idempotency",
+    response_model=CommandResponse,
+    summary="Preview a stock adjustment for explicit review and Save",
 )
 async def adjust_stock(
     payload: StockAdjustmentRequest,
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(get_current_user),
-    context: BusinessContext = Depends(get_current_business_context),
+    context: BusinessContext = Depends(require_business_roles(BusinessRole.OWNER)),
     session: AsyncSession = Depends(get_db_session),
-) -> StockAdjustmentResponse:
-    if not idempotency_key or not idempotency_key.strip():
-        raise BadRequestError(
-            message="Idempotency-Key header is required for stock adjustments.",
-            code="IDEMPOTENCY_KEY_REQUIRED",
-        )
-    service = InventoryService(session)
-    return await service.execute_adjustment_with_idempotency(
-        business_id=context.business.id,
+) -> CommandResponse:
+    return await CommandOrchestrationService(session).prepare_stock_adjustment_preview(
+        context=context,
         user_id=current_user.id,
         payload=payload,
-        idempotency_key=idempotency_key.strip(),
     )
 
 

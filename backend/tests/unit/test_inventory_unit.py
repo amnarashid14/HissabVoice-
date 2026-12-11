@@ -7,7 +7,7 @@ import pytest
 
 from app.modules.inventory.schemas import StockAdjustmentRequest
 from app.modules.inventory.service import compute_request_hash
-from app.shared.enums import StockOperation, UnitCode
+from app.shared.enums import StockOperation, StockReasonCode, UnitCode
 
 
 @pytest.mark.unit
@@ -20,6 +20,7 @@ def test_stock_adjustment_schema_rejects_invalid_quantities() -> None:
             operation=StockOperation.ADD_STOCK,
             quantity=Decimal("0"),
             unit_code=UnitCode.KG,
+            unit_cost=Decimal("100"),
         )
 
     with pytest.raises(ValueError, match="strictly positive"):
@@ -28,6 +29,7 @@ def test_stock_adjustment_schema_rejects_invalid_quantities() -> None:
             operation=StockOperation.REMOVE_STOCK,
             quantity=Decimal("-2"),
             unit_code=UnitCode.KG,
+            reason_code=StockReasonCode.SPOILED,
         )
 
     with pytest.raises(ValueError, match="cannot be negative"):
@@ -36,6 +38,7 @@ def test_stock_adjustment_schema_rejects_invalid_quantities() -> None:
             operation=StockOperation.SET_STOCK,
             quantity=Decimal("-1"),
             unit_code=UnitCode.KG,
+            reason_code=StockReasonCode.COUNT_CORRECTION,
         )
 
     # Zero is permitted for set_stock
@@ -44,8 +47,18 @@ def test_stock_adjustment_schema_rejects_invalid_quantities() -> None:
         operation=StockOperation.SET_STOCK,
         quantity=Decimal("0"),
         unit_code=UnitCode.KG,
+        reason_code=StockReasonCode.COUNT_CORRECTION,
     )
     assert valid_set.quantity == Decimal("0")
+
+    # Stock corrections must carry a non-sale reason
+    with pytest.raises(ValueError, match="reason_code is required"):
+        StockAdjustmentRequest(
+            product_id=prod_id,
+            operation=StockOperation.REMOVE_STOCK,
+            quantity=Decimal("1"),
+            unit_code=UnitCode.KG,
+        )
 
 
 @pytest.mark.unit

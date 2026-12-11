@@ -4,8 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.ai.schemas import ParsedCommand
 from app.shared.enums import CommandStatus
 
 
@@ -38,6 +39,29 @@ class CommandClarifyRequest(BaseModel):
         return cleaned
 
 
+class CommandReviewRequest(BaseModel):
+    """Vendor-edited transcript and/or structured interpretation before saving."""
+
+    transcript: str | None = Field(default=None, min_length=1, max_length=1000)
+    parsed: ParsedCommand | None = None
+
+    @field_validator("transcript")
+    @classmethod
+    def clean_transcript(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Transcript cannot be empty.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_review_content(self) -> "CommandReviewRequest":
+        if self.transcript is None and self.parsed is None:
+            raise ValueError("Provide an edited transcript or reviewed command fields.")
+        return self
+
+
 class CommandResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -53,3 +77,7 @@ class CommandResponse(BaseModel):
     error_code: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class CommandSelectRequest(BaseModel):
+    candidate_id: uuid.UUID

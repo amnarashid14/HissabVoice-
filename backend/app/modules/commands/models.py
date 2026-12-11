@@ -25,7 +25,7 @@ class VoiceCommand(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         UniqueConstraint("business_id", "id", name="uq_voice_commands_business_id_id"),
         CheckConstraint(
             "status IN ('received', 'transcribed', 'parsed', 'needs_clarification', "
-            "'awaiting_confirmation', 'executed', 'failed', 'cancelled')",
+            "'awaiting_confirmation', 'awaiting_review', 'executed', 'failed', 'cancelled')",
             name="valid_voice_command_status",
         ),
         Index("ix_voice_commands_business_created", "business_id", "created_at"),

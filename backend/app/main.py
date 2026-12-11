@@ -1,6 +1,8 @@
 
 """FastAPI application entrypoint and factory."""
 
+import asyncio
+import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -28,7 +30,21 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         "Starting Hissab Voice API",
         extra={"extra_fields": {"environment": settings.app_env}},
     )
+    scheduler_task: asyncio.Task[None] | None = None
+    if settings.scheduler_enabled and settings.app_env != "test":
+        from app.database.connection import get_session_factory
+        from app.modules.analytics.weekly import scheduler_loop
+
+        scheduler_task = asyncio.create_task(
+            scheduler_loop(
+                get_session_factory(), interval_minutes=settings.scheduler_interval_minutes
+            )
+        )
     yield
+    if scheduler_task is not None:
+        scheduler_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await scheduler_task
     await dispose_engine()
     logger.info("Hissab Voice API shutdown complete")
 

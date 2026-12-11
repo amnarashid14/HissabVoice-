@@ -5,6 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.products.service import ProductService
+from tests.integration.helpers import create_product, register_business, save_command
 
 
 async def _register_and_create_business(
@@ -13,18 +14,8 @@ async def _register_and_create_business(
     email: str,
     biz_name: str,
 ) -> tuple[dict[str, str], str]:
-    reg = await client.post(
-        "/api/v1/auth/register",
-        json={"full_name": "Vendor User", "email": email, "password": "Password123!"},
-    )
-    token = reg.json()["access_token"]
-    biz = await client.post(
-        "/api/v1/businesses",
-        json={"name": biz_name, "business_type": "general_trade"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    biz_id = biz.json()["business"]["id"]
-    return {"Authorization": f"Bearer {token}", "X-Business-Id": biz_id}, biz_id
+    headers, biz_id, _user_id = await register_business(client, email=email, biz_name=biz_name)
+    return headers, biz_id
 
 
 @pytest.mark.integration
@@ -38,11 +29,14 @@ async def test_product_crud_aliases_search_and_soft_deactivation(
         biz_name="Shop One",
     )
 
-    # Create Cooking Oil with Urdu & Roman Urdu aliases
-    create_resp = await client.post(
-        "/api/v1/products",
-        json={
+    # Create Cooking Oil with Urdu & Roman Urdu aliases (preview -> confirm -> Save)
+    oil = await create_product(
+        client,
+        headers,
+        {
             "name": "Cooking Oil",
+            "name_ur": "کوکنگ آئل",
+            "name_en": "Cooking Oil",
             "category": "Pantry",
             "sku": "OIL-001",
             "unit_code": "litre",
@@ -51,20 +45,33 @@ async def test_product_crud_aliases_search_and_soft_deactivation(
             "selling_price": "520.00",
             "aliases": ["تیل", "Tel"],
         },
-        headers=headers,
+        "create-oil-0001",
     )
-    assert create_resp.status_code == 201
-    oil = create_resp.json()
     assert oil["name"] == "Cooking Oil"
     assert len(oil["aliases"]) == 2
 
-    # Duplicate SKU within same business fails with 409
-    dup_sku = await client.post(
+    # Duplicate SKU within same business fails with 409 on Save
+    dup = await client.post(
         "/api/v1/products",
-        json={"name": "Another Oil", "sku": "OIL-001", "unit_code": "litre"},
+        json={
+            "name": "Another Oil",
+            "name_ur": "دوسرا تیل",
+            "name_en": "Another Oil",
+            "sku": "OIL-001",
+            "unit_code": "litre",
+            "selling_price": "100",
+        },
         headers=headers,
     )
-    assert dup_sku.status_code == 409
+    assert dup.status_code == 202
+    await client.post(
+        f"/api/v1/commands/{dup.json()['id']}/confirm", json={"confirmed": True}, headers=headers
+    )
+    dup_save = await client.post(
+        f"/api/v1/commands/{dup.json()['id']}/save",
+        headers={**headers, "Idempotency-Key": "create-dup-0001"},
+    )
+    assert dup_save.status_code == 409
 
     # Add another alias via POST /products/{id}/aliases
     alias_resp = await client.post(
@@ -75,12 +82,12 @@ async def test_product_crud_aliases_search_and_soft_deactivation(
     assert alias_resp.status_code == 201
 
     # Create Mustard Oil so "oil" is ambiguous
-    mustard_resp = await client.post(
-        "/api/v1/products",
-        json={"name": "Mustard Oil", "unit_code": "litre"},
-        headers=headers,
+    await create_product(
+        client,
+        headers,
+        {"name": "Mustard Oil", "name_ur": "سرسوں کا تیل", "unit_code": "litre"},
+        "create-mustard-01",
     )
-    assert mustard_resp.status_code == 201
 
     # Search with pagination
     list_resp = await client.get(
@@ -108,15 +115,18 @@ async def test_product_crud_aliases_search_and_soft_deactivation(
     not_found = await prod_service.match_product(uuid.UUID(biz_id), "tea")
     assert not_found.status == "not_found"
 
-    # Update & soft-deactivate
+    # Update is previewed, then saved
     patch_resp = await client.patch(
         f"/api/v1/products/{oil['id']}",
         json={"selling_price": "540.00"},
         headers=headers,
     )
-    assert patch_resp.status_code == 200
-    assert patch_resp.json()["selling_price"] == "540.00"
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["status"] == "awaiting_review"
+    updated = await save_command(client, headers, patch_resp.json()["id"], "update-oil-0001")
+    assert updated["parsed_payload"]["execution_result"]["product"]["selling_price"] == "540.00"
 
+    # Soft-deactivate (owner-only, zero stock)
     del_resp = await client.delete(f"/api/v1/products/{oil['id']}", headers=headers)
     assert del_resp.status_code == 200
     assert del_resp.json()["is_active"] is False
@@ -145,21 +155,15 @@ async def test_products_are_isolated_across_businesses(client: AsyncClient) -> N
         biz_name="Business B",
     )
 
-    prod_a = await client.post(
-        "/api/v1/products",
-        json={"name": "Sugar", "sku": "SUG-1", "unit_code": "kg"},
-        headers=headers_a,
+    prod_a = await create_product(
+        client, headers_a, {"name": "Sugar", "sku": "SUG-1", "unit_code": "kg"}, "biz-a-sugar-01"
     )
-    assert prod_a.status_code == 201
-    prod_a_id = prod_a.json()["id"]
+    prod_a_id = prod_a["id"]
 
     # Business B can reuse same SKU and cannot see Business A's product
-    prod_b = await client.post(
-        "/api/v1/products",
-        json={"name": "Sugar", "sku": "SUG-1", "unit_code": "kg"},
-        headers=headers_b,
+    await create_product(
+        client, headers_b, {"name": "Sugar", "sku": "SUG-1", "unit_code": "kg"}, "biz-b-sugar-01"
     )
-    assert prod_b.status_code == 201
 
     cross_get = await client.get(f"/api/v1/products/{prod_a_id}", headers=headers_b)
     assert cross_get.status_code == 404

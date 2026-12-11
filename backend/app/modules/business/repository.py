@@ -25,6 +25,7 @@ class BusinessRepository:
         country_code: str | None,
         default_currency: str | None,
         timezone: str | None,
+        report_week_start: str = "monday",
     ) -> Business:
         business = Business(
             name=name,
@@ -33,6 +34,7 @@ class BusinessRepository:
             country_code=country_code,
             default_currency=default_currency,
             timezone=timezone,
+            report_week_start=report_week_start,
             is_active=True,
         )
         self.session.add(business)

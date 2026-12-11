@@ -30,6 +30,8 @@ class InventoryRepository:
         previous_stock: Decimal,
         new_stock: Decimal,
         reason: str | None = None,
+        reason_code: str | None = None,
+        reason_note: str | None = None,
     ) -> StockMovement:
         movement = StockMovement(
             business_id=business_id,
@@ -41,6 +43,8 @@ class InventoryRepository:
             previous_stock=previous_stock,
             new_stock=new_stock,
             reason=reason,
+            reason_code=reason_code,
+            reason_note=reason_note,
         )
         self.session.add(movement)
         await self.session.flush()

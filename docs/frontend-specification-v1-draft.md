@@ -1,0 +1,1 @@
+> **Superseded:** This working draft has been consolidated into the implementation-ready [Product Requirements Document](product-requirements.md). The finalized frontend requirements are in Section 10 of that document.

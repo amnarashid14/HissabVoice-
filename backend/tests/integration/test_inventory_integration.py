@@ -1,4 +1,7 @@
-"""Integration tests for Milestone 4 inventory operations, locking, and idempotency."""
+"""Integration tests for inventory operations, locking, and Save idempotency.
+
+Manual stock edits are previewed first and only change stock when the vendor saves.
+"""
 
 import asyncio
 import uuid
@@ -11,214 +14,170 @@ from sqlalchemy.pool import NullPool
 
 from app.modules.inventory.service import InventoryService
 from tests.conftest import get_test_database_url
+from tests.integration.helpers import adjust_stock, create_product, register_business
 
 
-async def _setup_vendor_with_products(client: AsyncClient) -> tuple[dict[str, str], str, str, str]:
-    reg = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "Inventory Vendor",
-            "email": "inv@example.com",
-            "password": "Password123!",
-        },
+async def _setup_vendor_with_products(
+    client: AsyncClient,
+) -> tuple[dict[str, str], str, str, str, str]:
+    headers, biz_id, user_id = await register_business(
+        client, email="inv@example.com", biz_name="Metro Traders", business_type="wholesale"
     )
-    token = reg.json()["access_token"]
-    user_id = reg.json()["user"]["id"]
-
-    biz = await client.post(
-        "/api/v1/businesses",
-        json={"name": "Metro Traders", "business_type": "wholesale"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    biz_id = biz.json()["business"]["id"]
-    headers = {"Authorization": f"Bearer {token}", "X-Business-Id": biz_id}
-
-    sugar_resp = await client.post(
-        "/api/v1/products",
-        json={
+    sugar = await create_product(
+        client,
+        headers,
+        {
             "name": "Sugar",
             "unit_code": "kg",
             "initial_stock": "10.500",
             "low_stock_threshold": "5.000",
         },
-        headers=headers,
+        "seed-sugar-0001",
     )
-    assert sugar_resp.status_code == 201
-    sugar_id = sugar_resp.json()["id"]
-
-    soap_resp = await client.post(
-        "/api/v1/products",
-        json={
+    soap = await create_product(
+        client,
+        headers,
+        {
             "name": "Bath Soap",
             "unit_code": "piece",
             "initial_stock": "3",
             "low_stock_threshold": "5",
         },
-        headers=headers,
+        "seed-soap-00001",
     )
-    assert soap_resp.status_code == 201
-    soap_id = soap_resp.json()["id"]
-
-    return headers, biz_id, user_id, sugar_id + "|" + soap_id
+    return headers, biz_id, user_id, sugar["id"], soap["id"]
 
 
 @pytest.mark.integration
 async def test_stock_in_out_set_opening_balance_and_guards(client: AsyncClient) -> None:
-    headers, _biz_id, _user_id, ids = await _setup_vendor_with_products(client)
-    sugar_id, soap_id = ids.split("|")
+    headers, _biz_id, _user_id, sugar_id, _soap_id = await _setup_vendor_with_products(client)
 
     # 1. Opening balance movement recorded atomically on creation
     movs = await client.get(
-        "/api/v1/inventory/movements",
-        params={"product_id": sugar_id},
-        headers=headers,
+        "/api/v1/inventory/movements", params={"product_id": sugar_id}, headers=headers
     )
     assert movs.status_code == 200
     assert movs.json()["total"] == 1
     assert movs.json()["items"][0]["movement_type"] == "opening_balance"
     assert Decimal(movs.json()["items"][0]["new_stock"]) == Decimal("10.500")
 
-    # 2. Add stock (Decimal precision)
-    add_resp = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "add_stock",
-            "quantity": "4.250",
-            "unit_code": "kg",
-            "reason": "restock",
-        },
-        headers={**headers, "Idempotency-Key": "key-add-1"},
+    # 2. Preview does not change stock; Save does (Decimal precision kept)
+    add_payload = {
+        "product_id": sugar_id,
+        "operation": "add_stock",
+        "quantity": "4.250",
+        "unit_code": "kg",
+        "unit_cost": "100",
+    }
+    preview = await client.post(
+        "/api/v1/inventory/adjustments", json=add_payload, headers=headers
     )
-    assert add_resp.status_code == 200
-    assert Decimal(add_resp.json()["new_stock"]) == Decimal("14.750")
-
-    # 3. Idempotency replay with same key & payload returns original result, no duplicate movement
-    replay_resp = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "add_stock",
-            "quantity": "4.250",
-            "unit_code": "kg",
-            "reason": "restock",
-        },
-        headers={**headers, "Idempotency-Key": "key-add-1"},
+    assert preview.status_code == 200
+    assert Decimal(preview.json()["parsed_payload"]["review"]["stock_after"]) == Decimal(
+        "14.750"
     )
-    assert replay_resp.status_code == 200
-    assert replay_resp.json() == add_resp.json()
+    product = (await client.get(f"/api/v1/products/{sugar_id}", headers=headers)).json()
+    assert Decimal(product["current_stock"]) == Decimal("10.500")
 
-    # 4. Same Idempotency-Key with DIFFERENT payload returns 409
-    mismatch_resp = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "add_stock",
-            "quantity": "9.000",
-            "unit_code": "kg",
-        },
-        headers={**headers, "Idempotency-Key": "key-add-1"},
+    save_headers = {**headers, "Idempotency-Key": "key-add-0001"}
+    saved = await client.post(
+        f"/api/v1/commands/{preview.json()['id']}/save", headers=save_headers
     )
-    assert mismatch_resp.status_code == 409
-    assert mismatch_resp.json()["error"]["code"] == "IDEMPOTENCY_PAYLOAD_MISMATCH"
-
-    # 5. Remove stock beyond available fails with 400 INSUFFICIENT_STOCK
-    over_remove = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "remove_stock",
-            "quantity": "50",
-            "unit_code": "kg",
-        },
-        headers={**headers, "Idempotency-Key": "key-rem-fail"},
+    assert saved.status_code == 200, saved.text
+    assert Decimal(saved.json()["parsed_payload"]["execution_result"]["new_stock"]) == Decimal(
+        "14.750"
     )
-    assert over_remove.status_code == 400
-    assert over_remove.json()["error"]["code"] == "INSUFFICIENT_STOCK"
 
-    # 6. Unit mismatch fails with 422
+    # 3. Replaying Save with the same key returns the same result, no duplicate movement
+    replay = await client.post(
+        f"/api/v1/commands/{preview.json()['id']}/save", headers=save_headers
+    )
+    assert replay.status_code == 200
+    assert replay.json() == saved.json()
+
+    # 4. Saving the same command with a different key is rejected
+    other_key = await client.post(
+        f"/api/v1/commands/{preview.json()['id']}/save",
+        headers={**headers, "Idempotency-Key": "key-add-0002"},
+    )
+    assert other_key.status_code == 409
+    assert other_key.json()["error"]["code"] == "COMMAND_ALREADY_SAVED"
+
+    # 5. Unit mismatch is rejected at preview
     unit_err = await client.post(
         "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "add_stock",
-            "quantity": "2",
-            "unit_code": "packet",
-        },
-        headers={**headers, "Idempotency-Key": "key-unit-fail"},
+        json={**add_payload, "quantity": "2", "unit_code": "packet"},
+        headers=headers,
     )
-    assert unit_err.status_code == 422
+    assert unit_err.status_code == 409
     assert unit_err.json()["error"]["code"] == "UNIT_MISMATCH"
 
-    # 7. Valid remove stock
-    rem_resp = await client.post(
+    # 6. Stock corrections need a non-sale reason
+    no_reason = await client.post(
         "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "remove_stock",
-            "quantity": "10.000",
-            "unit_code": "kg",
-        },
-        headers={**headers, "Idempotency-Key": "key-rem-1"},
+        json={"product_id": sugar_id, "operation": "remove_stock", "quantity": "1",
+              "unit_code": "kg"},
+        headers=headers,
     )
-    assert rem_resp.status_code == 200
-    assert Decimal(rem_resp.json()["new_stock"]) == Decimal("4.750")
+    assert no_reason.status_code == 422
 
-    # 8. Low-stock now includes BOTH sugar (4.750 <= 5.000) and soap (3 <= 5)
+    # 7. Removing more than is available is caught at preview (asked in Urdu); Save is refused
+    over = await client.post(
+        "/api/v1/inventory/adjustments",
+        json={"product_id": sugar_id, "operation": "remove_stock", "quantity": "50",
+              "unit_code": "kg", "reason_code": "spoiled"},
+        headers=headers,
+    )
+    assert over.status_code == 200
+    assert over.json()["status"] == "needs_clarification"
+    assert over.json()["clarification_message"].startswith("صرف")
+    over_save = await client.post(
+        f"/api/v1/commands/{over.json()['id']}/save",
+        headers={**headers, "Idempotency-Key": "key-rem-fail"},
+    )
+    assert over_save.status_code == 409
+    assert over_save.json()["error"]["code"] == "INVALID_COMMAND_STATE"
+
+    # 8. Valid non-sale removal
+    removed = await adjust_stock(
+        client,
+        headers,
+        {"product_id": sugar_id, "operation": "remove_stock", "quantity": "10.000",
+         "unit_code": "kg", "reason_code": "spoiled"},
+        "key-rem-0001",
+    )
+    assert Decimal(removed["new_stock"]) == Decimal("4.750")
+
+    # 9. Low-stock now includes BOTH sugar (4.750 <= 5.000) and soap (3 <= 5)
     low_resp = await client.get("/api/v1/inventory/low-stock", headers=headers)
     assert low_resp.status_code == 200
     assert len(low_resp.json()) == 2
 
-    # 9. Summary separates kg and piece buckets
-    sum_resp = await client.get("/api/v1/inventory/summary", headers=headers)
-    assert sum_resp.status_code == 200
-    summary = sum_resp.json()
+    # 10. Summary separates kg and piece buckets
+    summary = (await client.get("/api/v1/inventory/summary", headers=headers)).json()
     assert summary["low_stock_count"] == 2
     buckets = {b["unit_code"]: Decimal(b["total_stock"]) for b in summary["totals_by_unit"]}
     assert buckets == {"kg": Decimal("4.750"), "piece": Decimal("3.000")}
 
-    # 10. Set stock to same value is no-op (no new movement), set to 20 creates stock_set
-    noop_resp = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "set_stock",
-            "quantity": "4.750",
-            "unit_code": "kg",
-        },
-        headers={**headers, "Idempotency-Key": "key-set-noop"},
+    # 11. Recount to the same value is a no-op; recount upward needs a unit cost
+    noop = await adjust_stock(
+        client,
+        headers,
+        {"product_id": sugar_id, "operation": "set_stock", "quantity": "4.750",
+         "unit_code": "kg", "reason_code": "count_correction"},
+        "key-set-noop",
     )
-    assert noop_resp.status_code == 200
-    assert noop_resp.json()["no_op"] is True
+    assert noop["no_op"] is True
 
-    set_resp = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": sugar_id,
-            "operation": "set_stock",
-            "quantity": "20",
-            "unit_code": "kg",
-        },
-        headers={**headers, "Idempotency-Key": "key-set-1"},
+    set_result = await adjust_stock(
+        client,
+        headers,
+        {"product_id": sugar_id, "operation": "set_stock", "quantity": "20",
+         "unit_code": "kg", "reason_code": "count_correction", "unit_cost": "100"},
+        "key-set-0001",
     )
-    assert set_resp.status_code == 200
-    assert Decimal(set_resp.json()["quantity_change"]) == Decimal("15.250")
-    assert Decimal(set_resp.json()["new_stock"]) == Decimal("20.000")
-
-    # 11. Inactive product rejects stock changes
-    await client.delete(f"/api/v1/products/{soap_id}", headers=headers)
-    inactive_adj = await client.post(
-        "/api/v1/inventory/adjustments",
-        json={
-            "product_id": soap_id,
-            "operation": "add_stock",
-            "quantity": "5",
-            "unit_code": "piece",
-        },
-        headers={**headers, "Idempotency-Key": "key-inactive"},
-    )
-    assert inactive_adj.status_code == 400
-    assert inactive_adj.json()["error"]["code"] == "PRODUCT_INACTIVE"
+    assert Decimal(set_result["quantity_change"]) == Decimal("15.250")
+    assert Decimal(set_result["new_stock"]) == Decimal("20.000")
 
 
 @pytest.mark.integration
@@ -226,8 +185,7 @@ async def test_concurrent_stock_updates_preserve_exact_balance(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    headers, biz_id, user_id, ids = await _setup_vendor_with_products(client)
-    sugar_id, _soap_id = ids.split("|")
+    headers, biz_id, user_id, sugar_id, _soap_id = await _setup_vendor_with_products(client)
     biz_uuid = uuid.UUID(biz_id)
     user_uuid = uuid.UUID(user_id)
     prod_uuid = uuid.UUID(sugar_id)
@@ -244,6 +202,7 @@ async def test_concurrent_stock_updates_preserve_exact_balance(
                 product_id=prod_uuid,
                 quantity=amount,
                 unit_code="kg",
+                unit_cost=Decimal("100"),
                 reason="concurrent_test",
             )
 

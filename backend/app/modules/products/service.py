@@ -2,6 +2,7 @@
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Literal
@@ -11,8 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.modules.inventory.models import StockMovement
-from app.modules.products.models import Product
-from app.modules.products.repository import ProductRepository
+from app.modules.products.models import Product, ProductCostVersion
+from app.modules.products.repository import (
+    ARCHIVE_RECOVERY_DAYS,
+    ProductListStatus,
+    ProductRepository,
+)
 from app.modules.products.schemas import (
     ProductAliasCreateRequest,
     ProductAliasResponse,
@@ -62,7 +67,12 @@ class FuzzyProductMatcher:
         best_by_product: dict[uuid.UUID, FuzzyCandidate] = {}
 
         for product in products:
-            labels = [product.normalized_name, *(a.normalized_alias for a in product.aliases)]
+            labels = [
+                product.normalized_name,
+                normalize_name(product.name_ur) if product.name_ur else "",
+                normalize_name(product.name_en) if product.name_en else "",
+                *(a.normalized_alias for a in product.aliases),
+            ]
             for label in labels:
                 if not label:
                     continue
@@ -148,6 +158,8 @@ class ProductService:
             product = await self.repo.create_product(
                 business_id=business_id,
                 name=payload.name,
+                name_ur=payload.name_ur or payload.name,
+                name_en=payload.name_en or payload.name,
                 normalized_name=normalized_name,
                 category=payload.category,
                 sku=payload.sku,
@@ -168,10 +180,7 @@ class ProductService:
                 if norm_alias in seen_aliases:
                     continue
                 seen_aliases.add(norm_alias)
-                if await self.repo.get_alias_by_normalized(
-                    business_id=business_id,
-                    normalized_alias=norm_alias,
-                ):
+                if not await self._alias_available(business_id, norm_alias):
                     raise ConflictError(
                         message=f"Alias '{cleaned_alias}' already exists in this business.",
                         code="DUPLICATE_ALIAS",
@@ -183,6 +192,18 @@ class ProductService:
                     normalized_alias=norm_alias,
                 )
 
+            if payload.initial_stock > Decimal("0"):
+                self.session.add(
+                    ProductCostVersion(
+                        business_id=business_id,
+                        product_id=product.id,
+                        version_number=1,
+                        unit_cost=payload.purchase_price,
+                        quantity_received=payload.initial_stock,
+                        quantity_remaining=payload.initial_stock,
+                        received_by=user_id,
+                    )
+                )
             if payload.initial_stock > Decimal("0") and user_id is not None:
                 self.session.add(
                     StockMovement(
@@ -195,6 +216,7 @@ class ProductService:
                         previous_stock=Decimal("0"),
                         new_stock=payload.initial_stock,
                         reason="opening_balance",
+                        reason_code="opening_balance",
                     )
                 )
 
@@ -221,6 +243,28 @@ class ProductService:
             raise NotFoundError(message="Product not found.", code="PRODUCT_NOT_FOUND")
         return ProductResponse.model_validate(product)
 
+    async def _alias_available(self, business_id: uuid.UUID, normalized_alias: str) -> bool:
+        """True if the alias is free. An alias held by a product that has left the live
+        catalogue (archived over 30 days ago) is released for reuse; sales keep their own
+        name snapshots, so history stays readable."""
+        existing = await self.repo.get_alias_by_normalized(
+            business_id=business_id,
+            normalized_alias=normalized_alias,
+        )
+        if existing is None:
+            return True
+        owner = await self.repo.get_by_id(business_id=business_id, product_id=existing.product_id)
+        if (
+            owner is not None
+            and not owner.is_active
+            and owner.archived_at is not None
+            and datetime.now(UTC) - owner.archived_at > timedelta(days=ARCHIVE_RECOVERY_DAYS)
+        ):
+            await self.session.delete(existing)
+            await self.session.flush()
+            return True
+        return False
+
     async def search_products(
         self,
         business_id: uuid.UUID,
@@ -228,6 +272,7 @@ class ProductService:
         search: str | None = None,
         category: str | None = None,
         include_inactive: bool = False,
+        status: ProductListStatus | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> PaginatedResponse[ProductResponse]:
@@ -236,6 +281,7 @@ class ProductService:
             search=search,
             category=category,
             include_inactive=include_inactive,
+            status=status,
             page=page,
             page_size=page_size,
         )
@@ -251,6 +297,8 @@ class ProductService:
         business_id: uuid.UUID,
         product_id: uuid.UUID,
         payload: ProductUpdateRequest,
+        *,
+        commit: bool = True,
     ) -> ProductResponse:
         product = await self.repo.get_by_id(business_id=business_id, product_id=product_id)
         if product is None:
@@ -271,7 +319,14 @@ class ProductService:
         if "name" in updates and updates["name"] is not None:
             product.name = updates["name"]
             product.normalized_name = self.normalize_product_name(updates["name"])
+            # Legacy single-name updates intentionally keep both labels in sync.
+            updates.setdefault("name_ur", updates["name"])
+            updates.setdefault("name_en", updates["name"])
             updates.pop("name")
+
+        if "name_en" in updates and updates["name_en"] is not None:
+            product.name = updates["name_en"]
+            product.normalized_name = self.normalize_product_name(updates["name_en"])
 
         if "unit_code" in updates and updates["unit_code"] is not None:
             product.unit_code = updates.pop("unit_code").value
@@ -280,7 +335,8 @@ class ProductService:
             setattr(product, field_name, value)
 
         try:
-            await self.session.commit()
+            if commit:
+                await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()
             raise ConflictError(
@@ -297,10 +353,20 @@ class ProductService:
         business_id: uuid.UUID,
         product_id: uuid.UUID,
     ) -> ProductResponse:
-        product = await self.repo.get_by_id(business_id=business_id, product_id=product_id)
+        product = await self.repo.get_by_id_for_update(
+            business_id=business_id,
+            product_id=product_id,
+        )
         if product is None:
             raise NotFoundError(message="Product not found.", code="PRODUCT_NOT_FOUND")
+        if product.current_stock != Decimal("0"):
+            raise ConflictError(
+                message="A product can only be removed when its stock is zero.",
+                code="PRODUCT_STOCK_NOT_ZERO",
+                details={"current_stock": str(product.current_stock)},
+            )
         product.is_active = False
+        product.archived_at = datetime.now(UTC)
         await self.session.commit()
         loaded = await self.repo.get_by_id(business_id=business_id, product_id=product.id)
         assert loaded is not None
@@ -317,11 +383,7 @@ class ProductService:
             raise NotFoundError(message="Product not found.", code="PRODUCT_NOT_FOUND")
 
         normalized_alias = self.normalize_product_name(payload.alias)
-        existing = await self.repo.get_alias_by_normalized(
-            business_id=business_id,
-            normalized_alias=normalized_alias,
-        )
-        if existing is not None:
+        if not await self._alias_available(business_id, normalized_alias):
             raise ConflictError(
                 message="This alias already exists for a product in your business.",
                 code="DUPLICATE_ALIAS",
@@ -371,6 +433,27 @@ class ProductService:
             business_id=business_id,
             include_inactive=include_inactive,
         )
+        exact_bilingual = [
+            product
+            for product in all_products
+            if normalized_query in {
+                normalize_name(product.name_ur) if product.name_ur else "",
+                normalize_name(product.name_en) if product.name_en else "",
+            }
+        ]
+        if len(exact_bilingual) == 1:
+            return ProductMatchResult(
+                status="exact",
+                product=exact_bilingual[0],
+                candidates=exact_bilingual,
+                normalized_query=normalized_query,
+            )
+        if len(exact_bilingual) > 1:
+            return ProductMatchResult(
+                status="ambiguous",
+                candidates=exact_bilingual,
+                normalized_query=normalized_query,
+            )
         fuzzy_candidates = self.fuzzy_matcher.find_candidates(normalized_query, all_products)
         if fuzzy_candidates:
             return ProductMatchResult(

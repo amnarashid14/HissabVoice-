@@ -22,6 +22,9 @@ SENSITIVE_KEYS = frozenset(
         "api_key",
         "stt_api_key",
         "llm_api_key",
+        "groq_api_key",
+        "openrouter_api_key",
+        "deepgram_api_key",
     }
 )
 

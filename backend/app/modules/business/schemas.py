@@ -16,6 +16,7 @@ class BusinessCreateRequest(BaseModel):
     country_code: str | None = Field(default=None, min_length=2, max_length=2)
     default_currency: str | None = Field(default=None, min_length=3, max_length=3)
     timezone: str | None = Field(default=None, max_length=60)
+    report_week_start: str = Field(default="monday", pattern="^(monday|saturday)$")
 
     @field_validator("name")
     @classmethod
@@ -38,6 +39,7 @@ class BusinessUpdateRequest(BaseModel):
     country_code: str | None = Field(default=None, min_length=2, max_length=2)
     default_currency: str | None = Field(default=None, min_length=3, max_length=3)
     timezone: str | None = Field(default=None, max_length=60)
+    report_week_start: str | None = Field(default=None, pattern="^(monday|saturday)$")
 
     @field_validator("name")
     @classmethod
@@ -88,6 +90,7 @@ class BusinessResponse(BaseModel):
     country_code: str | None
     default_currency: str | None
     timezone: str | None
+    report_week_start: str
     is_active: bool
     created_at: datetime
     updated_at: datetime

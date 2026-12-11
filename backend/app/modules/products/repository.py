@@ -1,13 +1,57 @@
 """Database repository for products and product aliases."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.products.models import Product, ProductAlias
+
+ARCHIVE_RECOVERY_DAYS = 30
+
+ProductListStatus = Literal["all", "active", "low_out", "archived", "removed"]
+
+
+def _recovery_cutoff() -> datetime:
+    return datetime.now(UTC) - timedelta(days=ARCHIVE_RECOVERY_DAYS)
+
+
+def in_live_catalogue():  # type: ignore[no-untyped-def]
+    """Active products, plus archived ones still inside their 30-day recovery window."""
+    return or_(
+        Product.is_active.is_(True),
+        Product.archived_at.is_(None),
+        Product.archived_at >= _recovery_cutoff(),
+    )
+
+
+def removed_from_catalogue():  # type: ignore[no-untyped-def]
+    """Archived longer than 30 days: kept for history and reports, hidden from the catalogue."""
+    return and_(
+        Product.is_active.is_(False),
+        Product.archived_at.is_not(None),
+        Product.archived_at < _recovery_cutoff(),
+    )
+
+
+def status_filters(status: ProductListStatus):  # type: ignore[no-untyped-def]
+    if status == "active":
+        return [Product.is_active.is_(True)]
+    if status == "archived":
+        return [Product.is_active.is_(False), in_live_catalogue()]
+    if status == "removed":
+        return [removed_from_catalogue()]
+    if status == "low_out":
+        low = and_(
+            Product.low_stock_threshold.is_not(None),
+            Product.current_stock <= Product.low_stock_threshold,
+        )
+        return [in_live_catalogue(), or_(Product.current_stock <= 0, low)]
+    return [in_live_catalogue()]
 
 
 class ProductRepository:
@@ -21,6 +65,8 @@ class ProductRepository:
         *,
         business_id: uuid.UUID,
         name: str,
+        name_ur: str,
+        name_en: str,
         normalized_name: str,
         category: str | None,
         sku: str | None,
@@ -34,6 +80,8 @@ class ProductRepository:
         product = Product(
             business_id=business_id,
             name=name,
+            name_ur=name_ur,
+            name_en=name_en,
             normalized_name=normalized_name,
             category=category,
             sku=sku,
@@ -93,12 +141,14 @@ class ProductRepository:
         search: str | None = None,
         category: str | None = None,
         include_inactive: bool = False,
+        status: ProductListStatus | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[Product], int]:
         filters = [Product.business_id == business_id]
-        if not include_inactive:
-            filters.append(Product.is_active.is_(True))
+        if status is None:
+            status = "all" if include_inactive else "active"
+        filters.extend(status_filters(status))
         if category:
             filters.append(Product.category == category)
         if search:
@@ -171,7 +221,9 @@ class ProductRepository:
         include_inactive: bool = False,
     ) -> list[Product]:
         """Find active products matching normalized_name or normalized_alias exactly."""
-        active_filter = [] if include_inactive else [Product.is_active.is_(True)]
+        active_filter = (
+            [in_live_catalogue()] if include_inactive else [Product.is_active.is_(True)]
+        )
 
         by_name_stmt = select(Product).where(
             Product.business_id == business_id,
@@ -204,8 +256,7 @@ class ProductRepository:
         include_inactive: bool = False,
     ) -> list[Product]:
         filters = [Product.business_id == business_id]
-        if not include_inactive:
-            filters.append(Product.is_active.is_(True))
+        filters.append(in_live_catalogue() if include_inactive else Product.is_active.is_(True))
         result = await self.session.execute(
             select(Product)
             .options(selectinload(Product.aliases))

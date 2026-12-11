@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -33,6 +34,12 @@ class StockMovement(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
             name="fk_stock_movements_business_id_businesses",
         ),
         ForeignKeyConstraint(
+            ["business_id", "sale_id"],
+            ["sales.business_id", "sales.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_movements_business_sale",
+        ),
+        ForeignKeyConstraint(
             ["business_id", "product_id"],
             ["products.business_id", "products.id"],
             ondelete="RESTRICT",
@@ -41,6 +48,12 @@ class StockMovement(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
         CheckConstraint(
             "movement_type IN ('stock_in', 'stock_out', 'stock_set', 'opening_balance')",
             name="valid_movement_type",
+        ),
+        CheckConstraint(
+            "reason_code IS NULL OR reason_code IN "
+            "('restock', 'sale', 'entry_mistake', 'household_use', 'spoiled', 'expired', "
+            "'count_correction', 'other', 'opening_balance')",
+            name="valid_stock_reason_code",
         ),
         CheckConstraint(
             "previous_stock >= 0 AND new_stock >= 0",
@@ -74,11 +87,14 @@ class StockMovement(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):
         ForeignKey("voice_commands.id", ondelete="SET NULL"),
         nullable=True,
     )
+    sale_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     movement_type: Mapped[str] = mapped_column(String(30), nullable=False)
     quantity_change: Mapped[Decimal] = mapped_column(Numeric(18, 3), nullable=False)
     previous_stock: Mapped[Decimal] = mapped_column(Numeric(18, 3), nullable=False)
     new_stock: Mapped[Decimal] = mapped_column(Numeric(18, 3), nullable=False)
     reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reason_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    reason_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class IdempotencyRecord(Base, UUIDPrimaryKeyMixin, CreatedAtMixin):

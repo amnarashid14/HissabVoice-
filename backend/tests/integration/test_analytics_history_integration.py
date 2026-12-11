@@ -1,59 +1,64 @@
-"""Integration tests for Milestone 8 analytics and unified audit history."""
+"""Integration tests for analytics and unified audit history."""
 
 from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
 
+from tests.integration.helpers import create_product, register_business, save_command
+
 
 @pytest.mark.integration
 async def test_analytics_overview_low_stock_movements_and_history(client: AsyncClient) -> None:
-    reg = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "Analytics Vendor",
-            "email": "analytics@example.com",
-            "password": "Password123!",
-        },
+    headers, _biz_id, _user_id = await register_business(
+        client,
+        email="analytics@example.com",
+        biz_name="Islamabad Pharmacy",
+        business_type="pharmacy",
     )
-    token = reg.json()["access_token"]
-    biz = await client.post(
-        "/api/v1/businesses",
-        json={"name": "Islamabad Pharmacy", "business_type": "pharmacy"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    headers = {"Authorization": f"Bearer {token}", "X-Business-Id": biz.json()["business"]["id"]}
 
     # Create two products with incompatible units (box vs ml)
-    await client.post(
-        "/api/v1/products",
-        json={
-            "name": "Panadol",
-            "unit_code": "box",
-            "initial_stock": "4",
-            "low_stock_threshold": "5",
-        },
-        headers=headers,
+    await create_product(
+        client,
+        headers,
+        {"name": "Panadol", "unit_code": "box", "initial_stock": "4", "low_stock_threshold": "5"},
+        "seed-panadol-01",
     )
-    await client.post(
-        "/api/v1/products",
-        json={
+    await create_product(
+        client,
+        headers,
+        {
             "name": "Cough Syrup",
             "unit_code": "ml",
             "initial_stock": "500",
             "low_stock_threshold": "100",
         },
-        headers=headers,
+        "seed-syrup-0001",
     )
 
-    # Execute a voice/text command
+    # A text command is previewed by the Inventory Specialist, edited, then saved
     cmd_resp = await client.post(
         "/api/v1/commands/text",
         json={"text": "Add 2 box Panadol"},
         headers=headers,
     )
     assert cmd_resp.status_code == 200
-    assert cmd_resp.json()["status"] == "executed"
+    command_id = cmd_resp.json()["id"]
+    review = await client.put(
+        f"/api/v1/commands/{command_id}/review",
+        json={
+            "parsed": {
+                "intent": "add_stock",
+                "product_name": "Panadol",
+                "quantity": "2",
+                "unit": "box",
+                "unit_cost": "50",
+            }
+        },
+        headers=headers,
+    )
+    assert review.json()["status"] == "awaiting_review"
+    await save_command(client, headers, command_id, "save-panadol-01")
 
     # Overview keeps units separate & tracks command stats
     overview = await client.get("/api/v1/analytics/overview", headers=headers)
@@ -61,7 +66,8 @@ async def test_analytics_overview_low_stock_movements_and_history(client: AsyncC
     ov = overview.json()
     assert ov["inventory"]["active_products"] == 2
     assert ov["inventory"]["low_stock_count"] == 0  # Panadol became 6 > 5
-    assert ov["commands"]["executed_commands"] == 1
+    # Two product forms + one voice/text command were saved
+    assert ov["commands"]["executed_commands"] == 3
     assert ov["movements_last_30_days"] == 3  # 2 opening_balance + 1 stock_in
 
     # Movement analytics groups strictly by (movement_type, unit_code)

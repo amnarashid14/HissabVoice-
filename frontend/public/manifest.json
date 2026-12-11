@@ -1,0 +1,12 @@
+{
+  "name": "HissabVoice",
+  "short_name": "HissabVoice",
+  "description": "بول کر اپنی دکان کا حساب سنبھالیں",
+  "lang": "ur-PK",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F8F5",
+  "theme_color": "#126B61",
+  "icons": []
+}

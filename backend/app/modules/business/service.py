@@ -53,6 +53,7 @@ class BusinessService:
             country_code=payload.country_code,
             default_currency=payload.default_currency,
             timezone=payload.timezone,
+            report_week_start=payload.report_week_start,
         )
         membership = await self.repo.add_member(
             business_id=business.id,

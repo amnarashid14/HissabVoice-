@@ -17,6 +17,8 @@ def _fake_product(name: str, aliases: list[str] | None = None) -> SimpleNamespac
     return SimpleNamespace(
         id=uuid.uuid4(),
         name=name,
+        name_ur=None,
+        name_en=name,
         normalized_name=ProductService.normalize_product_name(name),
         current_stock=Decimal("0"),
         aliases=alias_objs,

@@ -13,7 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import ExternalProviderError
 from app.modules.ai.prompts import build_interpretation_messages
 from app.modules.ai.schemas import ParsedCommand
-from app.shared.enums import CommandIntent
+from app.shared.enums import CommandIntent, StockReasonCode
 
 _URDU_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789")
 _URDU_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
@@ -182,7 +182,34 @@ _STOPWORDS = frozenset(
         "bacha",
         "naya",
         "nai",
+        "record",
+        "sale",
+        "sales",
+        "sell",
+        "sold",
+        "becha",
+        "bechi",
+        "bech",
+        "bika",
+        "bikay",
+        "bikaya",
+        "farokht",
+        "k",
+        "diye",
+        "diya",
+        "diyen",
+        "hoe",
+        "hoay",
+        "hue",
         "بناؤ",
+        "فروخت",
+        "فروختی",
+        "بیچا",
+        "بیچے",
+        "بیچیں",
+        "ہوا",
+        "ہوئے",
+        "ہوئی",
         "میں",
         "کا",
         "کی",
@@ -229,6 +256,8 @@ class MockCommandParser(CommandParser):
     for local development and automated tests without external LLM API calls.
     """
 
+    name = "mock_llm"
+
     async def interpret(
         self,
         transcript: str,
@@ -258,6 +287,93 @@ class MockCommandParser(CommandParser):
         cleaned_text = re.sub(r"[۔،؟?!.,;:\"'()]+", " ", normalized)
         tokens = [t for t in cleaned_text.split() if t]
         lower_tokens = [t.casefold() for t in tokens]
+
+        if any(
+            phrase in lowered or phrase in raw
+            for phrase in (
+                "restock suggestion",
+                "restock recommendations",
+                "reorder suggestion",
+                "stockout suggestion",
+                "what should i restock",
+                "kya restock",
+                "کیا منگوانا",
+                "تجویز",
+            )
+        ):
+            return ParsedCommand(
+                intent=CommandIntent.GET_RESTOCK_SUGGESTIONS,
+                language=language,
+                confidence=0.91,
+            )
+
+        if any(
+            phrase in lowered or phrase in raw
+            for phrase in (
+                "wrong sale",
+                "sale was wrong",
+                "void sale",
+                "cancel sale",
+                "correct sale",
+                "ghalat sale",
+                "galat sale",
+                "sale ghalat",
+                "sale galat",
+                "غلط فروخت",
+                "فروخت غلط",
+            )
+        ):
+            cleaned = re.sub(r"[۔،؟?!.,;:\"'()]+", " ", normalized)
+            sale_tokens = [t for t in cleaned.split() if t]
+            ignore = {
+                "wrong", "void", "cancel", "correct", "ghalat", "galat", "غلط", "was",
+                "sale", "فروخت", "the", "of", "ki", "ka", "thi", "tha", "تھی", "کی",
+            }
+            name_tokens = [t for t in sale_tokens if t.casefold() not in ignore]
+            return ParsedCommand(
+                intent=CommandIntent.CORRECT_SALE,
+                product_name=self._extract_product_name(name_tokens),
+                quantity=self._extract_quantity(cleaned, [t.casefold() for t in sale_tokens]),
+                unit=self._extract_unit([t.casefold() for t in sale_tokens]),
+                language=language,
+                confidence=0.85,
+            )
+
+        has_report_request = any(
+            phrase in lowered or phrase in raw
+            for phrase in (
+                "sales report",
+                "weekly report",
+                "monthly report",
+                "daily report",
+                "sales analysis",
+                "bikri ki report",
+                "sales ki report",
+                "فروخت کی رپورٹ",
+                "سیلز رپورٹ",
+                "ہفتہ وار رپورٹ",
+                "ماہانہ رپورٹ",
+            )
+        )
+        if has_report_request:
+            if "monthly" in lowered or "mahana" in lowered or "ماہانہ" in raw:
+                report_period = "monthly"
+            elif "daily" in lowered or "rozana" in lowered or "روزانہ" in raw:
+                report_period = "daily"
+            else:
+                report_period = "weekly"
+            week_start = None
+            if "saturday" in lowered or "ہفتہ" in raw:
+                week_start = "saturday"
+            elif "monday" in lowered or "پیر" in raw:
+                week_start = "monday"
+            return ParsedCommand(
+                intent=CommandIntent.GET_SALES_REPORT,
+                report_period=report_period,
+                week_start=week_start,
+                language=language,
+                confidence=0.91,
+            )
 
         # Check multi-word low-stock & summary intents first
         if (
@@ -300,6 +416,27 @@ class MockCommandParser(CommandParser):
         has_add_stock = bool(
             set(lower_tokens) & {"add", "restock", "plus", "shamil", "jama", "شامل", "جمع", "ڈال"}
         ) or bool(re.search(r"\bdaal\s+(?:do|de|dein|dena)\b", lowered))
+        has_record_sale = bool(
+            set(lower_tokens)
+            & {
+                "sale",
+                "sales",
+                "sell",
+                "sold",
+                "becha",
+                "bechi",
+                "bech",
+                "bika",
+                "bikay",
+                "bikaya",
+                "farokht",
+                "فروخت",
+                "فروختی",
+                "بیچا",
+                "بیچے",
+                "بیچیں",
+            }
+        )
         has_remove_stock = bool(
             set(lower_tokens)
             & {
@@ -308,8 +445,6 @@ class MockCommandParser(CommandParser):
                 "subtract",
                 "reduce",
                 "minus",
-                "sell",
-                "sold",
                 "nikaal",
                 "nikal",
                 "nikalo",
@@ -349,6 +484,8 @@ class MockCommandParser(CommandParser):
             intent = CommandIntent.ADD_PRODUCT
         elif has_set_stock:
             intent = CommandIntent.SET_STOCK
+        elif has_record_sale:
+            intent = CommandIntent.RECORD_SALE
         elif has_remove_stock:
             intent = CommandIntent.REMOVE_STOCK
         elif has_add_stock:
@@ -379,7 +516,12 @@ class MockCommandParser(CommandParser):
 
         needs_clarification = False
         clarification_question: str | None = None
-        if intent in (CommandIntent.ADD_STOCK, CommandIntent.REMOVE_STOCK, CommandIntent.SET_STOCK):
+        if intent in (
+            CommandIntent.ADD_STOCK,
+            CommandIntent.REMOVE_STOCK,
+            CommandIntent.SET_STOCK,
+            CommandIntent.RECORD_SALE,
+        ):
             if quantity is None:
                 needs_clarification = True
                 clarification_question = "Please specify the quantity for this stock operation."
@@ -395,6 +537,7 @@ class MockCommandParser(CommandParser):
             product_name=product_name,
             quantity=quantity,
             unit=unit,
+            reason_code=self._extract_reason_code(raw, intent),
             language=language,
             confidence=0.91 if not needs_clarification else 0.55,
             needs_clarification=needs_clarification,
@@ -450,6 +593,34 @@ class MockCommandParser(CommandParser):
             return None
         return " ".join(kept)
 
+    @staticmethod
+    def _extract_reason_code(
+        transcript: str,
+        intent: CommandIntent,
+    ) -> StockReasonCode | None:
+        if intent == CommandIntent.RECORD_SALE:
+            return StockReasonCode.SALE
+        lowered = transcript.casefold()
+        if any(term in lowered for term in ("expired", "expiry", "میعاد ختم")):
+            return StockReasonCode.EXPIRED
+        if any(
+            term in lowered
+            for term in ("spoiled", "rotten", "kharab", "خراب", "سڑ", "گل سڑ")
+        ):
+            return StockReasonCode.SPOILED
+        if any(
+            term in lowered
+            for term in ("mistake", "by mistake", "galti", "ghalti", "غلطی", "بھول")
+        ):
+            return StockReasonCode.ENTRY_MISTAKE
+        if any(term in lowered for term in ("household", "ghar", "گھر", "home use")):
+            return StockReasonCode.HOUSEHOLD_USE
+        if "other reason" in lowered or "koi aur wajah" in lowered:
+            return StockReasonCode.OTHER
+        if intent == CommandIntent.ADD_STOCK:
+            return StockReasonCode.RESTOCK
+        return None
+
 
 class CloudHttpCommandParser(CommandParser):
     """Configurable OpenAI-compatible HTTP LLM CommandParser."""
@@ -462,12 +633,16 @@ class CloudHttpCommandParser(CommandParser):
         model: str = "gpt-4o-mini",
         timeout_seconds: float = 30.0,
         http_client: httpx.AsyncClient | None = None,
+        extra_headers: dict[str, str] | None = None,
+        provider_name: str = "cloud_http",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout_seconds = timeout_seconds
         self._http_client = http_client
+        self.extra_headers = extra_headers or {}
+        self.name = f"{provider_name}_llm"
 
     async def interpret(
         self,
@@ -483,6 +658,7 @@ class CloudHttpCommandParser(CommandParser):
 
         endpoint = f"{self.base_url}/chat/completions"
         headers = {
+            **self.extra_headers,
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
@@ -538,8 +714,38 @@ class CloudHttpCommandParser(CommandParser):
             ) from exc
 
 
+class FallbackCommandParser(CommandParser):
+    """Try each provider in order; move on only when a provider fails (not on bad input)."""
+
+    def __init__(self, parsers: list[CommandParser]) -> None:
+        if not parsers:
+            raise ValueError("At least one command parser is required.")
+        self.parsers = parsers
+        self.name = getattr(parsers[0], "name", "llm")
+        self.last_provider_name = self.name
+
+    async def interpret(
+        self,
+        transcript: str,
+        context: dict[str, Any] | None = None,
+    ) -> ParsedCommand:
+        last_error: ExternalProviderError | None = None
+        for parser in self.parsers:
+            try:
+                parsed = await parser.interpret(transcript, context=context)
+            except ExternalProviderError as exc:
+                last_error = exc
+                continue
+            self.last_provider_name = getattr(parser, "name", "llm")
+            return parsed
+        assert last_error is not None
+        raise last_error
+
+
 def build_command_parser(settings: Settings | None = None) -> CommandParser:
-    """Instantiate the configured CommandParser."""
+    """Instantiate the configured CommandParser (with optional fallback provider)."""
+    from app.core.ai_providers import resolve_endpoints
+
     cfg = settings or get_settings()
     if cfg.llm_provider == "mock":
         if cfg.app_env == "production":
@@ -548,9 +754,15 @@ def build_command_parser(settings: Settings | None = None) -> CommandParser:
                 code="INVALID_PROVIDER_CONFIGURATION",
             )
         return MockCommandParser()
-    return CloudHttpCommandParser(
-        base_url=cfg.llm_api_base_url,
-        api_key=cfg.llm_api_key,
-        model=cfg.llm_model,
-        timeout_seconds=cfg.llm_timeout_seconds,
-    )
+    parsers: list[CommandParser] = [
+        CloudHttpCommandParser(
+            base_url=endpoint.base_url,
+            api_key=endpoint.api_key,
+            model=endpoint.model,
+            timeout_seconds=cfg.llm_timeout_seconds,
+            extra_headers=endpoint.headers,
+            provider_name=endpoint.name,
+        )
+        for endpoint in resolve_endpoints("llm", cfg)
+    ]
+    return parsers[0] if len(parsers) == 1 else FallbackCommandParser(parsers)

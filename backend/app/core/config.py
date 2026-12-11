@@ -90,17 +90,66 @@ class Settings(BaseSettings):
     )
 
     # AI providers
-    stt_provider: Literal["mock", "cloud_http"] = "mock"
+    # mock: rule-based dev/test fake (rejected in production)
+    # groq / openrouter: hosted OpenAI-compatible APIs; only the API key is required
+    # cloud_http: any other OpenAI-compatible API via *_API_BASE_URL / *_API_KEY / *_MODEL
+    stt_provider: Literal["mock", "cloud_http", "groq", "openrouter", "deepgram"] = "mock"
+    stt_fallback_provider: Literal["cloud_http", "groq", "openrouter", "deepgram"] | None = None
     stt_api_base_url: str = ""
     stt_api_key: str = ""
     stt_model: str = "whisper-1"
     stt_timeout_seconds: float = 30.0
 
-    llm_provider: Literal["mock", "cloud_http"] = "mock"
+    llm_provider: Literal["mock", "cloud_http", "groq", "openrouter"] = "mock"
+    llm_fallback_provider: Literal["cloud_http", "groq", "openrouter"] | None = None
     llm_api_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = "gpt-4o-mini"
     llm_timeout_seconds: float = 30.0
+
+    # Groq (https://console.groq.com)
+    groq_api_key: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_llm_model: str = "openai/gpt-oss-120b"
+    groq_stt_model: str = "whisper-large-v3"
+
+    # Text-to-speech for spoken replies: mock | deepgram | groq
+    tts_provider: Literal["mock", "deepgram", "groq"] = "mock"
+    tts_fallback_provider: Literal["deepgram", "groq"] | None = None
+    tts_timeout_seconds: float = 30.0
+    tts_max_characters: int = 1000
+
+    # Deepgram (https://console.deepgram.com)
+    deepgram_api_key: str = ""
+    deepgram_base_url: str = "https://api.deepgram.com"
+    deepgram_stt_model: str = "nova-3"
+    # Vendors speak Urdu (written Roman Urdu is still spoken Urdu); "en" for English-only.
+    deepgram_stt_language: str = "ur"
+    # Urdu voices are Flux TTS models named flux-<voice>-ur on /v2/speak. Pick a voice ID
+    # from Deepgram's Flux voice catalogue; Aura-2 (/v1/speak) has no Urdu voices.
+    deepgram_tts_model: str = ""
+    deepgram_tts_path: str = "/v2/speak"
+
+    # Groq TTS currently offers English and Arabic voices only (no Urdu).
+    groq_tts_model: str = "canopylabs/orpheus-v1-english"
+    groq_tts_voice: str = "troy"
+
+    # OpenRouter (https://openrouter.ai)
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_llm_model: str = "openai/gpt-oss-120b"
+    # OpenRouter transcription model IDs vary; set one from
+    # GET /api/v1/models?output_modalities=transcription before using it for STT.
+    openrouter_stt_model: str = ""
+    openrouter_app_url: str = ""
+    openrouter_app_title: str = "HissabVoice"
+
+    # LangGraph agents
+    # deterministic: specialists map the interpreted intent to one tool call (default; no
+    #   extra LLM call). llm: specialists ask the tool-calling LLM to choose the tool call,
+    #   which is accepted only if it matches the orchestrator's intent.
+    agent_planner: Literal["deterministic", "llm"] = "deterministic"
+    agent_explanations_enabled: bool = True
 
     # Rate limiting
     rate_limit_enabled: bool = True
@@ -108,6 +157,11 @@ class Settings(BaseSettings):
     rate_limit_login_window_seconds: int = 60
     rate_limit_ai_max_requests: int = 30
     rate_limit_ai_window_seconds: int = 60
+
+    # Weekly report scheduler (in-process). Disable on all but one instance, or use
+    # `python -m app.jobs.weekly_reports` from cron instead.
+    scheduler_enabled: bool = False
+    scheduler_interval_minutes: int = 60
 
     # Idempotency
     idempotency_ttl_hours: int = 24
@@ -126,6 +180,32 @@ class Settings(BaseSettings):
             if self.stt_provider == "mock" or self.llm_provider == "mock":
                 raise ValueError(
                     "Mock AI providers cannot be used when APP_ENV=production."
+                )
+        for provider in (
+            self.stt_provider,
+            self.stt_fallback_provider,
+            self.llm_provider,
+            self.llm_fallback_provider,
+            self.tts_provider,
+            self.tts_fallback_provider,
+        ):
+            if (
+                provider == "deepgram"
+                and not self.deepgram_api_key
+                and self.app_env == "production"
+            ):
+                raise ValueError(
+                    "DEEPGRAM_API_KEY is required when a Deepgram provider is selected."
+                )
+            if provider == "groq" and not self.groq_api_key and self.app_env == "production":
+                raise ValueError("GROQ_API_KEY is required when a Groq provider is selected.")
+            if (
+                provider == "openrouter"
+                and not self.openrouter_api_key
+                and self.app_env == "production"
+            ):
+                raise ValueError(
+                    "OPENROUTER_API_KEY is required when an OpenRouter provider is selected."
                 )
         return self
 

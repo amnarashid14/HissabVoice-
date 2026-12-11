@@ -7,7 +7,8 @@
     "expected_quantity": "5",
     "expected_unit": "kg",
     "expected_language": "ur",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "roman_ur_add_stock_sugar",
@@ -17,7 +18,8 @@
     "expected_quantity": "5",
     "expected_unit": "kg",
     "expected_language": "ur-Latn",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "en_add_stock_sugar",
@@ -27,7 +29,8 @@
     "expected_quantity": "10",
     "expected_unit": "packet",
     "expected_language": "en",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "mixed_remove_stock_sugar",
@@ -37,7 +40,8 @@
     "expected_quantity": "3",
     "expected_unit": "packet",
     "expected_language": "ur-Latn",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "mixed_set_stock_oil",
@@ -47,7 +51,8 @@
     "expected_quantity": "20",
     "expected_unit": "litre",
     "expected_language": "en",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "roman_ur_check_stock_daal",
@@ -57,7 +62,8 @@
     "expected_quantity": null,
     "expected_unit": null,
     "expected_language": "ur-Latn",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "en_check_stock_rice",
@@ -67,7 +73,8 @@
     "expected_quantity": null,
     "expected_unit": null,
     "expected_language": "en",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "en_check_low_stock",
@@ -77,7 +84,8 @@
     "expected_quantity": null,
     "expected_unit": null,
     "expected_language": "en",
-    "expected_needs_clarification": false
+    "expected_needs_clarification": false,
+    "mock_supported": true
   },
   {
     "id": "en_missing_quantity_clarify",
@@ -87,7 +95,8 @@
     "expected_quantity": null,
     "expected_unit": null,
     "expected_language": "en",
-    "expected_needs_clarification": true
+    "expected_needs_clarification": true,
+    "mock_supported": true
   },
   {
     "id": "conflicting_actions_clarify",
@@ -97,6 +106,322 @@
     "expected_quantity": null,
     "expected_unit": null,
     "expected_language": "en",
-    "expected_needs_clarification": true
+    "expected_needs_clarification": true,
+    "mock_supported": true
+  },
+  {
+    "id": "en_record_sale_sugar",
+    "transcript": "Sold 2 kg sugar",
+    "expected_intent": "record_sale",
+    "expected_product_contains": "sugar",
+    "expected_quantity": "2",
+    "expected_unit": "kg",
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "roman_ur_record_sale_cheeni",
+    "transcript": "2 kilo cheeni bech di",
+    "expected_intent": "record_sale",
+    "expected_product_contains": "cheeni",
+    "expected_quantity": "2",
+    "expected_unit": "kg",
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "ur_record_sale_cheeni",
+    "transcript": "چینی دو کلو فروخت کی",
+    "expected_intent": "record_sale",
+    "expected_product_contains": "چینی",
+    "expected_quantity": "2",
+    "expected_unit": "kg",
+    "expected_language": "ur",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "mixed_record_sale_rice",
+    "transcript": "Rice ki 3 packet sale hui",
+    "expected_intent": "record_sale",
+    "expected_product_contains": "Rice",
+    "expected_quantity": "3",
+    "expected_unit": "packet",
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "en_correct_sale_rice",
+    "transcript": "wrong sale rice 2 kg",
+    "expected_intent": "correct_sale",
+    "expected_product_contains": "rice",
+    "expected_quantity": "2",
+    "expected_unit": "kg",
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "roman_ur_correct_sale_cheeni",
+    "transcript": "ghalat sale cheeni 1 kilo",
+    "expected_intent": "correct_sale",
+    "expected_product_contains": "cheeni",
+    "expected_quantity": "1",
+    "expected_unit": "kg",
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "ur_correct_sale_chawal",
+    "transcript": "غلط فروخت چاول دو کلو",
+    "expected_intent": "correct_sale",
+    "expected_product_contains": "چاول",
+    "expected_quantity": "2",
+    "expected_unit": "kg",
+    "expected_language": "ur",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "en_weekly_report",
+    "transcript": "Weekly sales report",
+    "expected_intent": "get_sales_report",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true,
+    "expected_report_period": "weekly"
+  },
+  {
+    "id": "roman_ur_weekly_report",
+    "transcript": "is hafte ki sales report dikhao",
+    "expected_intent": "get_sales_report",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": true,
+    "expected_report_period": "weekly"
+  },
+  {
+    "id": "ur_weekly_report",
+    "transcript": "اس ہفتے کی فروخت کی رپورٹ",
+    "expected_intent": "get_sales_report",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur",
+    "expected_needs_clarification": false,
+    "mock_supported": true,
+    "expected_report_period": "weekly"
+  },
+  {
+    "id": "en_monthly_report",
+    "transcript": "monthly report",
+    "expected_intent": "get_sales_report",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true,
+    "expected_report_period": "monthly"
+  },
+  {
+    "id": "roman_ur_daily_report",
+    "transcript": "aaj ki report",
+    "expected_intent": "get_sales_report",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false,
+    "expected_report_period": "daily"
+  },
+  {
+    "id": "en_restock",
+    "transcript": "What should I restock?",
+    "expected_intent": "get_restock_suggestions",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "en_restock_suggestions",
+    "transcript": "restock suggestions",
+    "expected_intent": "get_restock_suggestions",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "roman_ur_restock",
+    "transcript": "kya mangwana chahiye",
+    "expected_intent": "get_restock_suggestions",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false
+  },
+  {
+    "id": "en_list_products",
+    "transcript": "list products",
+    "expected_intent": "list_products",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "roman_ur_list_products",
+    "transcript": "sab products dikhao",
+    "expected_intent": "list_products",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false
+  },
+  {
+    "id": "en_inventory_summary",
+    "transcript": "inventory summary",
+    "expected_intent": "get_inventory_summary",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "roman_ur_inventory_summary",
+    "transcript": "stock ka khulasa batao",
+    "expected_intent": "get_inventory_summary",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false
+  },
+  {
+    "id": "ur_low_stock",
+    "transcript": "کم اسٹاک والی اشیاء دکھائیں",
+    "expected_intent": "check_low_stock",
+    "expected_product_contains": null,
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "ur_check_stock_chawal",
+    "transcript": "چاول کا اسٹاک کتنا ہے؟",
+    "expected_intent": "check_stock",
+    "expected_product_contains": "چاول",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "en_add_product",
+    "transcript": "Add new product Basmati rice",
+    "expected_intent": "add_product",
+    "expected_product_contains": "Basmati",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "roman_ur_add_product",
+    "transcript": "naya product Tea add karo",
+    "expected_intent": "add_product",
+    "expected_product_contains": "Tea",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": true
+  },
+  {
+    "id": "en_update_price",
+    "transcript": "Change price of sugar to 160",
+    "expected_intent": "update_product",
+    "expected_product_contains": "sugar",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": false
+  },
+  {
+    "id": "roman_ur_update_price",
+    "transcript": "sugar ki qeemat 160 kar do",
+    "expected_intent": "update_product",
+    "expected_product_contains": "sugar",
+    "expected_quantity": null,
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false
+  },
+  {
+    "id": "en_household_remove",
+    "transcript": "household use 1 kg sugar remove",
+    "expected_intent": "remove_stock",
+    "expected_product_contains": "sugar",
+    "expected_quantity": "1",
+    "expected_unit": "kg",
+    "expected_language": "en",
+    "expected_needs_clarification": false,
+    "mock_supported": true,
+    "expected_reason_code": "household_use"
+  },
+  {
+    "id": "roman_ur_spoiled",
+    "transcript": "Oil 2 litre kharab ho gaya",
+    "expected_intent": "remove_stock",
+    "expected_product_contains": "Oil",
+    "expected_quantity": "2",
+    "expected_unit": "litre",
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false,
+    "expected_reason_code": "spoiled"
+  },
+  {
+    "id": "roman_ur_set_zero",
+    "transcript": "Daal ka stock 0 kar do",
+    "expected_intent": "set_stock",
+    "expected_product_contains": "Daal",
+    "expected_quantity": "0",
+    "expected_unit": null,
+    "expected_language": "ur-Latn",
+    "expected_needs_clarification": false,
+    "mock_supported": false
   }
 ]

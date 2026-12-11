@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,9 +29,9 @@ from app.modules.inventory.schemas import (
     StockMovementResponse,
     UnitStockBucket,
 )
-from app.modules.products.models import Product
+from app.modules.products.models import Product, ProductCostVersion
 from app.modules.products.repository import ProductRepository
-from app.shared.enums import MovementType, StockOperation
+from app.shared.enums import MovementType, StockOperation, StockReasonCode
 from app.shared.schemas import PaginatedResponse
 
 
@@ -48,12 +49,95 @@ class InventoryService:
         self.repo = InventoryRepository(session)
         self.product_repo = ProductRepository(session)
 
+    async def _add_cost_version(
+        self,
+        *,
+        product: Product,
+        business_id: uuid.UUID,
+        user_id: uuid.UUID,
+        quantity: Decimal,
+        unit_cost: Decimal | None,
+    ) -> None:
+        if quantity <= Decimal("0"):
+            return
+        resolved_cost = unit_cost if unit_cost is not None else product.purchase_price
+        result = await self.session.execute(
+            select(ProductCostVersion)
+            .where(
+                ProductCostVersion.business_id == business_id,
+                ProductCostVersion.product_id == product.id,
+            )
+            .order_by(ProductCostVersion.version_number.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        latest = result.scalar_one_or_none()
+        if latest is not None and latest.unit_cost == resolved_cost:
+            latest.quantity_received = Decimal(latest.quantity_received) + quantity
+            latest.quantity_remaining = Decimal(latest.quantity_remaining) + quantity
+        else:
+            self.session.add(
+                ProductCostVersion(
+                    business_id=business_id,
+                    product_id=product.id,
+                    version_number=(latest.version_number + 1) if latest else 1,
+                    unit_cost=resolved_cost,
+                    quantity_received=quantity,
+                    quantity_remaining=quantity,
+                    received_by=user_id,
+                )
+            )
+        if resolved_cost is not None:
+            product.purchase_price = resolved_cost
+
+    async def _consume_cost_versions(
+        self,
+        *,
+        product: Product,
+        business_id: uuid.UUID,
+        quantity: Decimal,
+    ) -> None:
+        if quantity <= Decimal("0"):
+            return
+        result = await self.session.execute(
+            select(ProductCostVersion)
+            .where(
+                ProductCostVersion.business_id == business_id,
+                ProductCostVersion.product_id == product.id,
+                ProductCostVersion.quantity_remaining > Decimal("0"),
+            )
+            .order_by(ProductCostVersion.version_number.asc())
+            .with_for_update()
+        )
+        versions = list(result.scalars().all())
+        available = sum(
+            (Decimal(version.quantity_remaining) for version in versions),
+            Decimal("0"),
+        )
+        if available < quantity:
+            raise ConflictError(
+                message="Product stock does not match its cost-version balances.",
+                code="COST_LEDGER_OUT_OF_SYNC",
+                details={
+                    "product_stock": str(product.current_stock),
+                    "cost_ledger_stock": str(available),
+                },
+            )
+        remaining = quantity
+        for version in versions:
+            if remaining <= Decimal("0"):
+                break
+            taken = min(Decimal(version.quantity_remaining), remaining)
+            version.quantity_remaining = Decimal(version.quantity_remaining) - taken
+            remaining -= taken
+
     async def _lock_active_product_and_check_unit(
         self,
         *,
         business_id: uuid.UUID,
         product_id: uuid.UUID,
         unit_code: str,
+        allow_restock_recovery: bool = False,
     ) -> Product:
         product = await self.product_repo.get_by_id_for_update(
             business_id=business_id,
@@ -62,10 +146,16 @@ class InventoryService:
         if product is None:
             raise NotFoundError(message="Product not found.", code="PRODUCT_NOT_FOUND")
         if not product.is_active:
-            raise BadRequestError(
-                message="Inactive products cannot receive stock operations.",
-                code="PRODUCT_INACTIVE",
+            recoverable = (
+                allow_restock_recovery
+                and product.archived_at is not None
+                and datetime.now(UTC) - product.archived_at <= timedelta(days=30)
             )
+            if not recoverable:
+                raise BadRequestError(
+                    message="This archived product is outside its 30-day restock window.",
+                    code="PRODUCT_INACTIVE",
+                )
         if unit_code != product.unit_code:
             raise ValidationAppError(
                 message=(
@@ -88,6 +178,9 @@ class InventoryService:
         product_id: uuid.UUID,
         quantity: Decimal,
         unit_code: str,
+        unit_cost: Decimal | None = None,
+        reason_code: StockReasonCode | None = StockReasonCode.RESTOCK,
+        reason_note: str | None = None,
         reason: str | None = None,
         voice_command_id: uuid.UUID | None = None,
         commit: bool = True,
@@ -97,15 +190,31 @@ class InventoryService:
                 message="Quantity must be strictly positive when adding stock.",
                 code="INVALID_QUANTITY",
             )
+        if unit_cost is None:
+            raise ValidationAppError(
+                message="Unit cost is required when receiving stock.",
+                code="UNIT_COST_REQUIRED",
+            )
+        reason_code = reason_code or StockReasonCode.RESTOCK
 
         product = await self._lock_active_product_and_check_unit(
             business_id=business_id,
             product_id=product_id,
             unit_code=unit_code,
+            allow_restock_recovery=True,
         )
         previous_stock = Decimal(product.current_stock)
         new_stock = previous_stock + quantity
+        await self._add_cost_version(
+            product=product,
+            business_id=business_id,
+            user_id=user_id,
+            quantity=quantity,
+            unit_cost=unit_cost,
+        )
         product.current_stock = new_stock
+        product.is_active = True
+        product.archived_at = None
 
         movement = await self.repo.create_movement(
             business_id=business_id,
@@ -116,7 +225,9 @@ class InventoryService:
             quantity_change=quantity,
             previous_stock=previous_stock,
             new_stock=new_stock,
-            reason=reason,
+            reason=reason_note or reason or reason_code.value,
+            reason_code=reason_code.value,
+            reason_note=reason_note,
         )
         if commit:
             await self.session.commit()
@@ -140,6 +251,8 @@ class InventoryService:
         product_id: uuid.UUID,
         quantity: Decimal,
         unit_code: str,
+        reason_code: StockReasonCode | None = None,
+        reason_note: str | None = None,
         reason: str | None = None,
         voice_command_id: uuid.UUID | None = None,
         commit: bool = True,
@@ -148,6 +261,25 @@ class InventoryService:
             raise ValidationAppError(
                 message="Quantity must be strictly positive when removing stock.",
                 code="INVALID_QUANTITY",
+            )
+        if reason_code is None:
+            raise ValidationAppError(
+                message="A reason must be selected when removing stock.",
+                code="STOCK_REASON_REQUIRED",
+            )
+        if reason_code in (
+            StockReasonCode.RESTOCK,
+            StockReasonCode.SALE,
+            StockReasonCode.OPENING_BALANCE,
+        ):
+            raise ValidationAppError(
+                message="Choose a non-sale reason for removing stock.",
+                code="STOCK_REASON_INVALID",
+            )
+        if reason_code == StockReasonCode.OTHER and not (reason_note or reason):
+            raise ValidationAppError(
+                message="A note is required when the selected reason is other.",
+                code="STOCK_REASON_NOTE_REQUIRED",
             )
 
         product = await self._lock_active_product_and_check_unit(
@@ -164,7 +296,15 @@ class InventoryService:
 
         new_stock = previous_stock - quantity
         quantity_change = -quantity
+        await self._consume_cost_versions(
+            product=product,
+            business_id=business_id,
+            quantity=quantity,
+        )
         product.current_stock = new_stock
+        if new_stock == Decimal("0"):
+            product.is_active = False
+            product.archived_at = datetime.now(UTC)
 
         movement = await self.repo.create_movement(
             business_id=business_id,
@@ -175,7 +315,9 @@ class InventoryService:
             quantity_change=quantity_change,
             previous_stock=previous_stock,
             new_stock=new_stock,
-            reason=reason,
+            reason=reason_note or reason or reason_code.value,
+            reason_code=reason_code.value,
+            reason_note=reason_note or reason,
         )
         if commit:
             await self.session.commit()
@@ -199,6 +341,9 @@ class InventoryService:
         product_id: uuid.UUID,
         target_stock: Decimal,
         unit_code: str,
+        unit_cost: Decimal | None = None,
+        reason_code: StockReasonCode | None = None,
+        reason_note: str | None = None,
         reason: str | None = None,
         voice_command_id: uuid.UUID | None = None,
         commit: bool = True,
@@ -208,11 +353,31 @@ class InventoryService:
                 message="Target stock cannot be negative.",
                 code="NEGATIVE_STOCK_PROHIBITED",
             )
+        if reason_code is None:
+            raise ValidationAppError(
+                message="A reason must be selected when correcting stock.",
+                code="STOCK_REASON_REQUIRED",
+            )
+        if reason_code in (
+            StockReasonCode.RESTOCK,
+            StockReasonCode.SALE,
+            StockReasonCode.OPENING_BALANCE,
+        ):
+            raise ValidationAppError(
+                message="Choose a non-sale reason for correcting stock.",
+                code="STOCK_REASON_INVALID",
+            )
+        if reason_code == StockReasonCode.OTHER and not (reason_note or reason):
+            raise ValidationAppError(
+                message="A note is required when the selected reason is other.",
+                code="STOCK_REASON_NOTE_REQUIRED",
+            )
 
         product = await self._lock_active_product_and_check_unit(
             business_id=business_id,
             product_id=product_id,
             unit_code=unit_code,
+            allow_restock_recovery=True,
         )
         previous_stock = Decimal(product.current_stock)
 
@@ -233,7 +398,29 @@ class InventoryService:
             )
 
         quantity_change = target_stock - previous_stock
+        if quantity_change > Decimal("0"):
+            if unit_cost is None:
+                raise ValidationAppError(
+                    message="Unit cost is required when increasing stock.",
+                    code="UNIT_COST_REQUIRED",
+                )
+            await self._add_cost_version(
+                product=product,
+                business_id=business_id,
+                user_id=user_id,
+                quantity=quantity_change,
+                unit_cost=unit_cost,
+            )
+        else:
+            await self._consume_cost_versions(
+                product=product,
+                business_id=business_id,
+                quantity=-quantity_change,
+            )
         product.current_stock = target_stock
+        if target_stock == Decimal("0"):
+            product.is_active = False
+            product.archived_at = datetime.now(UTC)
 
         movement = await self.repo.create_movement(
             business_id=business_id,
@@ -244,7 +431,9 @@ class InventoryService:
             quantity_change=quantity_change,
             previous_stock=previous_stock,
             new_stock=target_stock,
-            reason=reason,
+            reason=reason_note or reason or reason_code.value,
+            reason_code=reason_code.value,
+            reason_note=reason_note or reason,
         )
         if commit:
             await self.session.commit()
@@ -277,6 +466,9 @@ class InventoryService:
                 "quantity": str(payload.quantity),
                 "unit_code": payload.unit_code.value,
                 "reason": payload.reason,
+                "reason_code": payload.reason_code.value if payload.reason_code else None,
+                "reason_note": payload.reason_note,
+                "unit_cost": str(payload.unit_cost) if payload.unit_cost is not None else None,
             }
         )
 
@@ -340,29 +532,74 @@ class InventoryService:
                     product_id=payload.product_id,
                     quantity=payload.quantity,
                     unit_code=payload.unit_code.value,
+                    unit_cost=payload.unit_cost,
+                    reason_code=payload.reason_code or StockReasonCode.RESTOCK,
+                    reason_note=payload.reason_note or payload.reason,
                     reason=payload.reason,
                     commit=False,
                 )
             elif payload.operation == StockOperation.REMOVE_STOCK:
-                result = await self.remove_stock(
-                    business_id=business_id,
-                    user_id=user_id,
-                    product_id=payload.product_id,
-                    quantity=payload.quantity,
-                    unit_code=payload.unit_code.value,
-                    reason=payload.reason,
-                    commit=False,
-                )
+                if payload.reason_code == StockReasonCode.ENTRY_MISTAKE:
+                    from app.modules.sales.service import SaleService
+
+                    result = await SaleService(self.session).correct_entry_mistake_sales_and_stock(
+                        business_id=business_id,
+                        user_id=user_id,
+                        product_id=payload.product_id,
+                        quantity=payload.quantity,
+                        unit_code=payload.unit_code.value,
+                        reason_note=payload.reason_note or payload.reason,
+                        commit=False,
+                    )
+                else:
+                    result = await self.remove_stock(
+                        business_id=business_id,
+                        user_id=user_id,
+                        product_id=payload.product_id,
+                        quantity=payload.quantity,
+                        unit_code=payload.unit_code.value,
+                        reason_code=payload.reason_code,
+                        reason_note=payload.reason_note or payload.reason,
+                        reason=payload.reason,
+                        commit=False,
+                    )
             else:
-                result = await self.set_stock(
-                    business_id=business_id,
-                    user_id=user_id,
-                    product_id=payload.product_id,
-                    target_stock=payload.quantity,
-                    unit_code=payload.unit_code.value,
-                    reason=payload.reason,
-                    commit=False,
-                )
+                if payload.reason_code == StockReasonCode.ENTRY_MISTAKE:
+                    from app.modules.sales.service import SaleService
+
+                    product = await self._lock_active_product_and_check_unit(
+                        business_id=business_id,
+                        product_id=payload.product_id,
+                        unit_code=payload.unit_code.value,
+                    )
+                    correction_quantity = Decimal(product.current_stock) - payload.quantity
+                else:
+                    correction_quantity = Decimal("0")
+                if correction_quantity > Decimal("0"):
+                    result = await SaleService(
+                        self.session
+                    ).correct_entry_mistake_sales_and_stock(
+                        business_id=business_id,
+                        user_id=user_id,
+                        product_id=payload.product_id,
+                        quantity=correction_quantity,
+                        unit_code=payload.unit_code.value,
+                        reason_note=payload.reason_note or payload.reason,
+                        commit=False,
+                    )
+                else:
+                    result = await self.set_stock(
+                        business_id=business_id,
+                        user_id=user_id,
+                        product_id=payload.product_id,
+                        target_stock=payload.quantity,
+                        unit_code=payload.unit_code.value,
+                        unit_cost=payload.unit_cost,
+                        reason_code=payload.reason_code,
+                        reason_note=payload.reason_note or payload.reason,
+                        reason=payload.reason,
+                        commit=False,
+                    )
 
             record.status = "completed"
             record.response_payload = result.model_dump(mode="json")

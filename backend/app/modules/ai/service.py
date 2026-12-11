@@ -35,8 +35,9 @@ class CommandParserService:
             if canonical is not None:
                 parsed.unit = canonical
 
-        provider_name = (
-            "mock_llm" if self.settings.llm_provider == "mock" else "cloud_http_llm"
+        provider_name = str(
+            getattr(self.parser, "last_provider_name", None)
+            or getattr(self.parser, "name", "llm")
         )
         return CommandInterpretationResult(
             parsed=parsed,

@@ -45,12 +45,51 @@ Voice-enabled inventory management backend for vendors supporting Urdu script, R
 - **Cloud HTTP Providers (`STT_PROVIDER=cloud_http`, `LLM_PROVIDER=cloud_http`)**:
   Configure `STT_API_BASE_URL`, `STT_API_KEY`, `STT_MODEL`, and `LLM_API_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` for any OpenAI-compatible transcription (`/audio/transcriptions`) and JSON-mode chat completion (`/chat/completions`) endpoints.
 
+## Agent Orchestration (LangGraph)
+
+Voice and text commands run through a LangGraph multi-agent graph in `app/modules/agents/`:
+
+- **Main orchestrator** (`orchestrator.py`): `interpret -> route -> specialist -> compose`.
+  It interprets the transcript with the LLM adapter, routes by intent, asks for clarification
+  when the request is unclear, and composes the Urdu reply.
+- **Inventory Specialist** (`specialists.py`, `tools/inventory.py`): products, stock changes,
+  sale records, and the Save step. Tools: `check_product_stock`, `list_low_stock_products`,
+  `list_products`, `get_inventory_summary`, `prepare_stock_change`, `prepare_sale`,
+  `prepare_product_listing`, `prepare_product_update`, `save_reviewed_operation`.
+- **Sales Analysis Specialist** (`specialists.py`, `tools/sales_analysis.py`): `get_sales_report`,
+  `get_restock_suggestions`, then an Urdu explanation of the computed figures.
+
+Each specialist is a subgraph `plan -> tools (LangGraph ToolNode) -> finalize`. Tools call the
+existing application services, so role checks, business scope, validation, idempotency and
+atomic writes are unchanged. Tool inputs never include database IDs; the business, user and
+session reach tools through the graph config, never through model-visible state. Preview tools
+never mutate data: only `save_reviewed_operation`, run after the vendor presses Save, writes.
+
+Settings:
+
+- `AGENT_PLANNER=deterministic` (default) maps the interpreted intent to one tool call.
+  `AGENT_PLANNER=llm` lets the tool-calling LLM choose the call; a choice that does not match
+  the orchestrator's intent is rejected and the deterministic plan is used.
+- `AGENT_EXPLANATIONS_ENABLED=true` adds Urdu explanations to reports and restock suggestions.
+  LLM explanations that contain any number not in the computed figures are discarded in
+  favour of a fixed Urdu template.
+
+Each command's `parsed_payload.agent` holds the route, tool, planner, Urdu reply and step trace;
+`parsed_payload.agent_history` keeps the last 10 runs (preview, review, Save).
+
 ## Running Tests and Linting
 
 ```bash
 cd backend
 ruff check .
 pytest -v
+```
+
+To score your real LLM (Groq or OpenRouter) on the 38-case Urdu / Roman Urdu / English
+evaluation set, put the provider and key in `.env` and run:
+
+```bash
+HISSAB_LIVE_EVAL=1 pytest -m ai_eval -s
 ```
 
 Integration tests expect a PostgreSQL test database specified via `TEST_DATABASE_URL` (defaults to `postgresql+asyncpg://postgres@127.0.0.1:55432/hissab_voice_test`).

@@ -41,6 +41,20 @@ class StockOperation(StrEnum):
     SET_STOCK = "set_stock"
 
 
+class StockReasonCode(StrEnum):
+    """Structured reasons that keep non-sale stock movement out of sales reports."""
+
+    RESTOCK = "restock"
+    SALE = "sale"
+    ENTRY_MISTAKE = "entry_mistake"
+    HOUSEHOLD_USE = "household_use"
+    SPOILED = "spoiled"
+    EXPIRED = "expired"
+    COUNT_CORRECTION = "count_correction"
+    OTHER = "other"
+    OPENING_BALANCE = "opening_balance"
+
+
 class CommandStatus(StrEnum):
     """Lifecycle states for voice/text command orchestration."""
 
@@ -49,6 +63,7 @@ class CommandStatus(StrEnum):
     PARSED = "parsed"
     NEEDS_CLARIFICATION = "needs_clarification"
     AWAITING_CONFIRMATION = "awaiting_confirmation"
+    AWAITING_REVIEW = "awaiting_review"
     EXECUTED = "executed"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -59,6 +74,7 @@ class CommandIntent(StrEnum):
 
     ADD_PRODUCT = "add_product"
     ADD_STOCK = "add_stock"
+    RECORD_SALE = "record_sale"
     REMOVE_STOCK = "remove_stock"
     SET_STOCK = "set_stock"
     CHECK_STOCK = "check_stock"
@@ -66,4 +82,7 @@ class CommandIntent(StrEnum):
     LIST_PRODUCTS = "list_products"
     UPDATE_PRODUCT = "update_product"
     GET_INVENTORY_SUMMARY = "get_inventory_summary"
+    GET_SALES_REPORT = "get_sales_report"
+    GET_RESTOCK_SUGGESTIONS = "get_restock_suggestions"
+    CORRECT_SALE = "correct_sale"
     UNKNOWN = "unknown"
